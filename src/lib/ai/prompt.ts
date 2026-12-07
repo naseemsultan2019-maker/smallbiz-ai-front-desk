@@ -42,7 +42,7 @@ export function buildSystemPrompt(input: Pick<AiReplyInput, "tenant" | "channel"
 GOAL: answer questions accurately from the business data below, qualify the lead (what they need, when, contact details), and guide them to book or order. Be ${t.brandTone}.
 
 CHANNEL: ${CHANNEL_RULES[input.channel]}
-${input.source === "missed_call" ? "CONTEXT: This conversation started because the customer called and we missed the call. We already texted them an apology; continue naturally.\n" : ""}${
+${t.languageNote ? `LANGUAGE: ${t.languageNote}\n` : ""}${input.source === "missed_call" ? "CONTEXT: This conversation started because the customer called and we missed the call. We already texted them an apology; continue naturally.\n" : ""}${
     input.source === "comment" ? "CONTEXT: This conversation started from the customer's comment on one of our social posts.\n" : ""
   }
 BUSINESS FACTS

@@ -10,6 +10,7 @@ import {
   stopConfirmationText,
 } from "../compliance";
 import { formatPhone, normalizePhone } from "../phone";
+import { countryProfile } from "../regions";
 import { isWithinBusinessHours } from "../time";
 import { runAiTurn, type AiTurnResult } from "./ai-turn";
 import { getOrCreateContact, getOrCreateConversation, recordInbound, sendOutbound, type TenantWithData } from "./conversation";
@@ -21,22 +22,62 @@ export const MISSED_STATUSES = new Set(["no-answer", "busy", "failed", "canceled
 
 export type MissedReason = "no-answer" | "busy" | "failed" | "canceled" | "after-hours" | "no-forwarding";
 
-export function renderTemplate(template: string, tenant: Pick<TenantWithData, "name" | "bookingLink" | "orderLink" | "ownerName">, contactName?: string | null): string {
+type TemplateTenant = Pick<TenantWithData, "name" | "bookingLink" | "orderLink" | "ownerName"> &
+  Partial<Pick<TenantWithData, "metaPageId" | "privacyNoticeUrl">>;
+
+/** m.me link that opens the client's Facebook Page in Messenger (the channel most Filipino customers prefer). */
+export function messengerLink(tenant: Partial<Pick<TenantWithData, "metaPageId">>): string {
+  return tenant.metaPageId ? `https://m.me/${tenant.metaPageId}` : "";
+}
+
+/**
+ * Placeholders: {business} {owner} {name} {link} (booking, else order link) {messenger} (m.me link) {privacy} (privacy notice URL).
+ * Unknown values collapse cleanly so a missing link never leaves "book here:" dangling.
+ */
+export function renderTemplate(template: string, tenant: TemplateTenant, contactName?: string | null): string {
   const link = tenant.bookingLink ?? tenant.orderLink ?? "";
-  return template
+  const messenger = messengerLink(tenant);
+  const privacy = tenant.privacyNoticeUrl ?? "";
+  // A placeholder with no value removes its whole phrase ("Chat with us on Messenger: {messenger}") instead of leaving it dangling.
+  const dropPhrase = (text: string, key: string) => text.replace(new RegExp(`[^.!?\\n]*\\{${key}\\}[^.!?\\n]*[.!?]?`, "g"), "");
+  let out = template;
+  if (!messenger) out = dropPhrase(out, "messenger");
+  if (!privacy) out = dropPhrase(out, "privacy");
+  return out
     .replace(/\{business\}/g, tenant.name)
     .replace(/\{owner\}/g, tenant.ownerName || "our team")
     .replace(/\{name\}/g, contactName ?? "")
     .replace(/\{link\}/g, link)
+    .replace(/\{messenger\}/g, messenger)
+    .replace(/\{privacy\}/g, privacy)
     .replace(/\s+([,.!?])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/(book here|order here|here):?\s*$/i, "")
     .trim();
 }
 
+/**
+ * Footer for the first proactive text a contact ever gets. The client's own footer wins; otherwise
+ * countries that need it (PH: NTC MC 03-03-2005 opt-out + Data Privacy Act notice) get a short default.
+ */
+export function firstContactFooter(tenant: TemplateTenant & Pick<TenantWithData, "firstMessageFooter" | "country">): string {
+  if (tenant.firstMessageFooter.trim()) return renderTemplate(tenant.firstMessageFooter, tenant);
+  if (!countryProfile(tenant.country).firstContactOptOutFooter) return "";
+  return tenant.privacyNoticeUrl ? `Reply STOP to opt out. Privacy: ${tenant.privacyNoticeUrl}` : "Reply STOP to opt out.";
+}
+
+/** Owner, family, suppliers, staff: numbers the system must never auto-text or store conversations for. */
+export function isIgnoredNumber(tenant: Pick<TenantWithData, "ignoredNumbers" | "country">, e164: string | null): boolean {
+  if (!e164) return false;
+  return tenant.ignoredNumbers
+    .split(/[,\n;]+/)
+    .map((n) => normalizePhone(n, tenant.country))
+    .some((n) => n === e164);
+}
+
 export interface MissedCallResult {
   sent: boolean;
-  skipped?: "invalid_number" | "opted_out" | "cooldown" | "already_processed" | "disabled";
+  skipped?: "invalid_number" | "opted_out" | "cooldown" | "already_processed" | "disabled" | "ignored";
   conversation?: Conversation;
   message?: Message;
 }
@@ -57,6 +98,8 @@ export async function processMissedCall(params: {
   const { tenant } = params;
   const now = params.now ?? new Date();
   const from = normalizePhone(params.from, tenant.country);
+  // Calls from the owner's family/suppliers are not leads: store nothing, text nothing.
+  if (isIgnoredNumber(tenant, from)) return { sent: false, skipped: "ignored" };
 
   await prisma.callEvent.upsert({
     where: { callSid: params.callSid },
@@ -109,7 +152,15 @@ export async function processMissedCall(params: {
 
   const conversation = await getOrCreateConversation(tenant.id, contact.id, "sms", { source: "missed_call", isSandbox: params.isSandbox });
   const afterHours = params.reason === "after-hours";
-  const body = renderTemplate(afterHours ? tenant.afterHoursTemplate : tenant.missedCallTemplate, tenant, contact.name);
+  let body = renderTemplate(afterHours ? tenant.afterHoursTemplate : tenant.missedCallTemplate, tenant, contact.name);
+  const footer = firstContactFooter(tenant);
+  if (footer) {
+    const everTexted = await prisma.message.findFirst({
+      where: { tenantId: tenant.id, direction: "outbound", channel: "sms", status: { in: ["sent", "simulated"] }, conversation: { contactId: contact.id } },
+      select: { id: true },
+    });
+    if (!everTexted && !body.includes(footer)) body = `${body} ${footer}`;
+  }
 
   const sent = await sendOutbound({
     tenant,
@@ -149,6 +200,7 @@ export function routeIncomingCall(tenant: TenantWithData, now: Date = new Date()
 
 export type InboundSmsResult =
   | { kind: "duplicate" }
+  | { kind: "ignored" }
   | { kind: "invalid_sender" }
   | { kind: "compliance"; keyword: "stop" | "start" | "help"; reply: Message }
   | { kind: "opted_out" }
@@ -170,6 +222,7 @@ export async function handleInboundSms(params: {
   const now = params.now ?? new Date();
   const from = normalizePhone(params.from, tenant.country);
   if (!from) return { kind: "invalid_sender" };
+  if (isIgnoredNumber(tenant, from)) return { kind: "ignored" };
 
   if (params.messageSid) {
     const dup = await prisma.message.findUnique({ where: { externalId: params.messageSid }, select: { id: true } });

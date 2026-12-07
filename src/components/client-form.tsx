@@ -14,7 +14,7 @@ const DAYS = [
   ["sun", "Sunday"],
 ] as const;
 
-const COUNTRY_DEFAULTS: Record<string, { currency: string; timezone: string; quiet: [string, string]; label: string }> = {
+const COUNTRY_DEFAULTS: Record<string, { currency: string; timezone: string; quiet: [string, string]; label: string; sms?: "twilio" | "android" }> = {
   US: { currency: "USD", timezone: "America/New_York", quiet: ["21:00", "08:00"], label: "🇺🇸 United States" },
   CA: { currency: "CAD", timezone: "America/Toronto", quiet: ["21:00", "08:00"], label: "🇨🇦 Canada" },
   GB: { currency: "GBP", timezone: "Europe/London", quiet: ["20:00", "08:00"], label: "🇬🇧 United Kingdom" },
@@ -26,6 +26,7 @@ const COUNTRY_DEFAULTS: Record<string, { currency: string; timezone: string; qui
   ES: { currency: "EUR", timezone: "Europe/Madrid", quiet: ["21:00", "09:00"], label: "🇪🇸 Spain" },
   IT: { currency: "EUR", timezone: "Europe/Rome", quiet: ["21:00", "09:00"], label: "🇮🇹 Italy" },
   NL: { currency: "EUR", timezone: "Europe/Amsterdam", quiet: ["20:00", "08:00"], label: "🇳🇱 Netherlands" },
+  PH: { currency: "PHP", timezone: "Asia/Manila", quiet: ["21:00", "08:00"], label: "🇵🇭 Philippines", sms: "android" },
 };
 
 const COMMON_TIMEZONES = [
@@ -51,6 +52,7 @@ const COMMON_TIMEZONES = [
   "Australia/Adelaide",
   "Australia/Perth",
   "Pacific/Auckland",
+  "Asia/Manila",
 ];
 
 export interface ClientFormValues {
@@ -67,6 +69,14 @@ export interface ClientFormValues {
   twilioAuthToken: string;
   forwardingNumber: string;
   ringTimeoutSeconds: number;
+  smsProvider: "twilio" | "android";
+  androidPhoneNumber: string;
+  httpsmsApiKey: string;
+  httpsmsWebhookKey: string;
+  semaphoreSenderName: string;
+  ignoredNumbers: string;
+  privacyNoticeUrl: string;
+  firstMessageFooter: string;
   metaPageId: string;
   metaPageAccessToken: string;
   instagramAccountId: string;
@@ -118,6 +128,14 @@ export const EMPTY_CLIENT: ClientFormValues = {
   twilioAuthToken: "",
   forwardingNumber: "",
   ringTimeoutSeconds: 20,
+  smsProvider: "twilio",
+  androidPhoneNumber: "",
+  httpsmsApiKey: "",
+  httpsmsWebhookKey: "",
+  semaphoreSenderName: "",
+  ignoredNumbers: "",
+  privacyNoticeUrl: "",
+  firstMessageFooter: "",
   metaPageId: "",
   metaPageAccessToken: "",
   instagramAccountId: "",
@@ -174,7 +192,7 @@ export function ClientForm({ initial, tenantId }: { initial: ClientFormValues; t
   function changeCountry(code: string) {
     const d = COUNTRY_DEFAULTS[code];
     if (!d) return;
-    setV((s) => ({ ...s, country: code, currency: d.currency, timezone: d.timezone, quietHoursStart: d.quiet[0], quietHoursEnd: d.quiet[1] }));
+    setV((s) => ({ ...s, country: code, currency: d.currency, timezone: d.timezone, quietHoursStart: d.quiet[0], quietHoursEnd: d.quiet[1], smsProvider: d.sms ?? "twilio" }));
   }
 
   function setDay(day: string, ranges: Array<[string, string]>) {
@@ -411,7 +429,7 @@ export function ClientForm({ initial, tenantId }: { initial: ClientFormValues; t
           <Field label="Owner instructions for the AI" hint="Policies, upsells, things to never say" className="md:col-span-2">
             <Textarea rows={3} value={v.customPrompt} onChange={(e) => set("customPrompt", e.target.value)} />
           </Field>
-          <Field label="Missed-call text" hint="{business} {link} {owner} are replaced automatically" error={issues.missedCallTemplate}>
+          <Field label="Missed-call text" hint="{business} {link} {owner} {messenger} (m.me link) {privacy} are replaced automatically" error={issues.missedCallTemplate}>
             <Textarea rows={3} value={v.missedCallTemplate} onChange={(e) => set("missedCallTemplate", e.target.value)} />
           </Field>
           <Field label="After-hours missed-call text" error={issues.afterHoursTemplate}>
@@ -422,6 +440,26 @@ export function ClientForm({ initial, tenantId }: { initial: ClientFormValues; t
 
       <Card title="5 · Connections">
         <div className="grid gap-4 md:grid-cols-3">
+          <Field label="Missed calls & texting via" hint="Philippines: the client's own Android phone. US/UK/AU/EU: Twilio." className="md:col-span-3">
+            <Select value={v.smsProvider} onChange={(e) => set("smsProvider", e.target.value as ClientFormValues["smsProvider"])}>
+              <option value="twilio">Twilio number + call forwarding</option>
+              <option value="android">Client&apos;s own Android phone (httpSMS app)</option>
+            </Select>
+          </Field>
+          {v.smsProvider === "android" ? (
+            <>
+              <Field label="Shop phone number (SIM in the Android)" error={issues.androidPhoneNumber} hint="The number customers already call, e.g. 0917 123 4567">
+                <Input value={v.androidPhoneNumber} onChange={(e) => set("androidPhoneNumber", e.target.value)} placeholder="+639171234567" />
+              </Field>
+              <Field label="httpSMS API key" error={issues.httpsmsApiKey} hint="httpSMS dashboard → Settings → API key">
+                <Input type="password" value={v.httpsmsApiKey} onChange={(e) => set("httpsmsApiKey", e.target.value)} autoComplete="off" />
+              </Field>
+              <Field label="httpSMS webhook signing key (optional)" hint="Blank = use HTTPSMS_WEBHOOK_SIGNING_KEY">
+                <Input type="password" value={v.httpsmsWebhookKey} onChange={(e) => set("httpsmsWebhookKey", e.target.value)} autoComplete="off" />
+              </Field>
+            </>
+          ) : null}
+          <div className={v.smsProvider === "android" ? "hidden" : "contents"}>
           <Field label="Twilio number (E.164)" error={issues.twilioNumber} hint="The number customers call/text">
             <Input value={v.twilioNumber} onChange={(e) => set("twilioNumber", e.target.value)} placeholder="+15125550100" />
           </Field>
@@ -438,6 +476,7 @@ export function ClientForm({ initial, tenantId }: { initial: ClientFormValues; t
             <Input type="password" value={v.twilioAuthToken} onChange={(e) => set("twilioAuthToken", e.target.value)} autoComplete="off" />
           </Field>
           <div />
+          </div>
           <Field label="Facebook Page ID" error={issues.metaPageId}>
             <Input value={v.metaPageId} onChange={(e) => set("metaPageId", e.target.value)} />
           </Field>
@@ -466,6 +505,9 @@ export function ClientForm({ initial, tenantId }: { initial: ClientFormValues; t
           </Field>
           <Field label="Alpha sender ID (UK/EU/AU only)" hint="e.g. GlowClinic. One-way alerts only; not used in US/CA" error={issues.alphaSenderId}>
             <Input maxLength={11} value={v.alphaSenderId} onChange={(e) => set("alphaSenderId", e.target.value)} />
+          </Field>
+          <Field label="Semaphore sender name (PH)" hint="Approved sender name for alerts to +63 mobiles. Blank = your default" error={issues.semaphoreSenderName}>
+            <Input maxLength={11} value={v.semaphoreSenderName} onChange={(e) => set("semaphoreSenderName", e.target.value)} />
           </Field>
           <Field label="Alert channels" error={issues.alertChannels}>
             <div className="flex gap-4 pt-2">
@@ -509,8 +551,19 @@ export function ClientForm({ initial, tenantId }: { initial: ClientFormValues; t
             <Field label="Follow-up after (hours)">
               <Input type="number" min={1} max={168} value={v.followUpHours} onChange={(e) => set("followUpHours", Number(e.target.value))} />
             </Field>
-            <Field label="Data retention (days, 0 = forever)" hint="GDPR: auto-purge old messages">
+            <Field label="Data retention (days, 0 = forever)" hint="GDPR / PH Data Privacy Act: auto-purge old messages">
               <Input type="number" min={0} max={3650} value={v.dataRetentionDays} onChange={(e) => set("dataRetentionDays", Number(e.target.value))} />
+            </Field>
+          </div>
+          <Field label="Never auto-reply to these numbers" hint="Owner, family, staff, suppliers. Comma or one per line" error={issues.ignoredNumbers}>
+            <Textarea rows={2} value={v.ignoredNumbers} onChange={(e) => set("ignoredNumbers", e.target.value)} placeholder="0917 000 0000, 0918 111 1111" />
+          </Field>
+          <div className="grid gap-4">
+            <Field label="Privacy notice link" hint="Used by {privacy} and the PH first-text footer" error={issues.privacyNoticeUrl}>
+              <Input value={v.privacyNoticeUrl} onChange={(e) => set("privacyNoticeUrl", e.target.value)} placeholder="https://" />
+            </Field>
+            <Field label="First-text footer (optional)" hint="Added to the first text a caller ever gets. Blank = country default (PH: opt-out + privacy)" error={issues.firstMessageFooter}>
+              <Input maxLength={160} value={v.firstMessageFooter} onChange={(e) => set("firstMessageFooter", e.target.value)} placeholder="Reply STOP to opt out." />
             </Field>
           </div>
         </div>

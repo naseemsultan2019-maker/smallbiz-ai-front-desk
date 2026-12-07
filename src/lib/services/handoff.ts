@@ -6,6 +6,8 @@ import { formatPhone, normalizePhone } from "../phone";
 import { countryOfE164 } from "../regions";
 import { resolveTwilioCredentials, sendTwilioMessage } from "../messaging/twilio";
 import { sendEmail } from "../messaging/email";
+import { sendSemaphoreSms, toSemaphoreNumber } from "../messaging/semaphore";
+import { sendHttpSms } from "../messaging/httpsms";
 import { isSimulated, recordSystemNote, type TenantWithData } from "./conversation";
 
 export type AlertChannel = "sms" | "whatsapp" | "email";
@@ -65,6 +67,23 @@ ${
   return { title, text, html };
 }
 
+/**
+ * Which rail carries SMS owner alerts:
+ *  - "semaphore": owner has a Philippine mobile and SEMAPHORE_API_KEY is set (one-way, ~₱0.56, arrives from the
+ *    client's approved sender name, so it's obviously an alert and not a customer).
+ *  - "android": the client uses their own Android phone (httpSMS) and Semaphore isn't available, so the alert is
+ *    texted from the shop SIM to the owner's personal mobile (useless if both are the same phone — use email then).
+ *  - "twilio": everything else (the original behaviour).
+ */
+export function smsAlertRail(
+  tenant: Pick<TenantWithData, "ownerPhone" | "country" | "smsProvider" | "httpsmsApiKey" | "androidPhoneNumber">,
+): "semaphore" | "android" | "twilio" {
+  const to = normalizePhone(tenant.ownerPhone, tenant.country);
+  if (env.semaphoreApiKey && toSemaphoreNumber(to)) return "semaphore";
+  if (tenant.smsProvider === "android" && tenant.httpsmsApiKey && tenant.androidPhoneNumber && to !== tenant.androidPhoneNumber) return "android";
+  return "twilio";
+}
+
 export interface DispatchResult {
   alert: HandoffAlert;
   content: OwnerAlertContent;
@@ -122,6 +141,15 @@ export async function dispatchOwnerAlert(params: {
       if (channel === "email") {
         if (!tenant.ownerEmail) throw new Error("owner email not set");
         const r = await sendEmail(tenant.ownerEmail, content.title, content.text, content.html);
+        if (!r.ok) throw new Error(r.error);
+      } else if (channel === "sms" && smsAlertRail(tenant) !== "twilio") {
+        const to = normalizePhone(tenant.ownerPhone, tenant.country);
+        if (!to) throw new Error("owner phone not set");
+        const rail = smsAlertRail(tenant);
+        const r =
+          rail === "semaphore"
+            ? await sendSemaphoreSms(to, content.text, tenant.semaphoreSenderName)
+            : await sendHttpSms(tenant.httpsmsApiKey!, tenant.androidPhoneNumber!, to, content.text);
         if (!r.ok) throw new Error(r.error);
       } else {
         const creds = resolveTwilioCredentials(tenant);

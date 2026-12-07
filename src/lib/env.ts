@@ -56,6 +56,26 @@ export const env = {
   get validateTwilioSignature() {
     return bool("TWILIO_VALIDATE_SIGNATURE", true);
   },
+  /** httpSMS API base (change only if you self-host httpSMS). */
+  get httpsmsApiBase(): string {
+    return (read("HTTPSMS_API_BASE") ?? "https://api.httpsms.com").replace(/\/+$/, "");
+  },
+  /** Global httpSMS webhook signing key, used when a client has no key of their own. */
+  get httpsmsWebhookSigningKey() {
+    return read("HTTPSMS_WEBHOOK_SIGNING_KEY");
+  },
+  /** Semaphore (semaphore.co) API key for one-way SMS to Philippine mobiles (owner alerts). */
+  get semaphoreApiKey() {
+    return read("SEMAPHORE_API_KEY");
+  },
+  /** Default Semaphore sender name when the client has none approved (Semaphore's default is "SEMAPHORE"). */
+  get semaphoreSenderName() {
+    return read("SEMAPHORE_SENDER_NAME");
+  },
+  /** Your own email: told when a client's Android phone goes offline (missed-call texts stop until it's back). */
+  get operatorAlertEmail() {
+    return read("OPERATOR_ALERT_EMAIL");
+  },
   get metaAppSecret() {
     return read("META_APP_SECRET");
   },

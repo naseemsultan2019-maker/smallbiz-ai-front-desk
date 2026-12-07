@@ -36,6 +36,11 @@ const SCRIPTS: Record<string, Script[]> = {
     [["customer", "Can I get a hygienist appointment Thursday evening?"], ["ai", "Yes, we're open until 8pm on Thursdays. A Scale & Polish is £75. You can pick a time here: https://glowclinic.example/book"], ["customer", "booked for 6:30 thanks!"], ["ai", "Wonderful, see you Thursday! 😊"]],
     [["customer", "I have really bad tooth pain and my face is swollen, can someone call me"], ["ai", "I'm so sorry you're in pain. I've alerted Dr. Shah's team and someone will call you shortly. If the swelling spreads or you have trouble breathing, call 111 or go to A&E."], ["system", "Owner alerted (sms, whatsapp, email) — AI paused: Customer asked for a person"]],
   ],
+  ph_salon: [
+    [["customer", "magkano po rebond?"], ["ai", "Hi po! Our Hair Rebond is ₱2,500 to ₱4,500 depending on length (short ₱2,500, medium ₱3,500, long ₱4,500). Gaano po kahaba ang hair ninyo?"], ["customer", "medium lang po"], ["ai", "Medium po is ₱3,500, around 4 to 5 hours. ₱500 GCash deposit to confirm. Book here: https://gandalounge.example/book"]],
+    [["customer", "Open po kayo Sunday?"], ["ai", "Yes po, Sunday 10 AM to 7 PM. Walk-ins welcome, pero mas okay po mag-book para priority kayo!"]],
+    [["customer", "Hi! Bridal package inquiry po, can someone call me?"], ["ai", "Congratulations po! Ate Joy will call you shortly to discuss the bridal package."], ["system", "Owner alerted (sms, email) — AI paused: Customer asked for a person"]],
+  ],
   home_repair: [
     [["customer", "How much to fix a leaking tap?"], ["ai", "A leaking tap repair is $149 (parts extra). What suburb are you in, and can you send a quick photo?"], ["customer", "Marrickville, sending now"], ["ai", "Cheers! Marrickville is in our area. Book a time here: https://handyheroes.example/book"]],
     [["customer", "Water is pouring through my ceiling!! Need someone ASAP"], ["ai", "That sounds urgent. Turn off your water at the mains if you can. I've alerted Mick and he'll call you right now."], ["system", "Owner alerted (sms) — AI paused: Ready to buy / book"]],
@@ -54,7 +59,8 @@ async function seedActivity(tenantId: string, key: string, countryDial: string, 
   for (let i = 0; i < 26; i++) {
     const at = new Date(now - Math.floor(rand() * days * 86_400_000));
     const local = String(Math.floor(rand() * 9_000_000) + 1_000_000);
-    const phone = countryDial === "44" ? `+447700${local.slice(0, 6)}` : countryDial === "61" ? `+614915${local.slice(0, 5)}` : `+1617${local}`;
+    const phone =
+      countryDial === "44" ? `+447700${local.slice(0, 6)}` : countryDial === "61" ? `+614915${local.slice(0, 5)}` : countryDial === "63" ? `+63917${local}` : `+1617${local}`;
     const name = rand() > 0.4 ? FIRST_NAMES[Math.floor(rand() * FIRST_NAMES.length)]! : null;
     const channel = rand() < 0.5 ? "sms" : rand() < 0.6 ? "messenger" : "instagram";
     const contact = await prisma.contact.create({
@@ -135,7 +141,7 @@ async function seedActivity(tenantId: string, key: string, countryDial: string, 
 }
 
 async function main() {
-  const dial: Record<string, string> = { US: "1", GB: "44", AU: "61" };
+  const dial: Record<string, string> = { US: "1", GB: "44", AU: "61", PH: "63" };
   let seed = 7;
   for (const preset of PRESET_LIST) {
     const input = tenantInput.parse(preset.tenant);

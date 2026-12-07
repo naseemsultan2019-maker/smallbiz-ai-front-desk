@@ -3,6 +3,7 @@ import { prisma } from "../db";
 import { normalizePhone } from "../phone";
 import { DAY_KEYS, isValidHHMM, isValidTimezone } from "../time";
 import { countryProfile, SUPPORTED_COUNTRIES, SUPPORTED_CURRENCIES } from "../regions";
+import { env } from "../env";
 
 const hhmm = z.string().refine(isValidHHMM, "Use 24h HH:mm");
 const optionalText = z
@@ -53,6 +54,15 @@ export const tenantInput = z
     twilioAuthToken: optionalText,
     forwardingNumber: optionalText,
     ringTimeoutSeconds: z.coerce.number().int().min(5).max(60).default(20),
+    // "twilio" (Twilio number + forwarding) or "android" (client's own phone via httpSMS). Default comes from the country.
+    smsProvider: z.enum(["twilio", "android"]).optional(),
+    androidPhoneNumber: optionalText.optional(),
+    httpsmsApiKey: optionalText.optional(),
+    httpsmsWebhookKey: optionalText.optional(),
+    semaphoreSenderName: optionalText.refine((v) => v === null || /^[A-Za-z0-9 .-]{1,11}$/.test(v), "Max 11 letters/digits (as approved in Semaphore)").optional(),
+    ignoredNumbers: z.string().trim().max(2000).optional(),
+    privacyNoticeUrl: optionalUrl.optional(),
+    firstMessageFooter: z.string().trim().max(160).optional(),
     metaPageId: optionalText,
     metaPageAccessToken: optionalText,
     instagramAccountId: optionalText,
@@ -90,9 +100,24 @@ export const tenantInput = z
     faqs: z.array(faqInput).max(300).default([]),
   })
   .superRefine((v, ctx) => {
-    for (const key of ["twilioNumber", "forwardingNumber", "ownerPhone", "ownerWhatsapp"] as const) {
+    for (const key of ["twilioNumber", "forwardingNumber", "ownerPhone", "ownerWhatsapp", "androidPhoneNumber"] as const) {
       const raw = v[key];
       if (raw && !normalizePhone(raw, v.country)) ctx.addIssue({ code: "custom", path: [key], message: "Not a valid phone number" });
+    }
+    for (const raw of splitNumbers(v.ignoredNumbers ?? "")) {
+      if (!normalizePhone(raw, v.country)) ctx.addIssue({ code: "custom", path: ["ignoredNumbers"], message: `"${raw}" is not a valid phone number` });
+    }
+    const provider = v.smsProvider ?? countryProfile(v.country).defaultSmsProvider ?? "twilio";
+    if (provider === "android" && !v.isDemo && (v.missedCallEnabled || v.smsAiEnabled)) {
+      if (!v.androidPhoneNumber) ctx.addIssue({ code: "custom", path: ["androidPhoneNumber"], message: "Required: the number of the SIM in the client's Android phone" });
+      if (!v.httpsmsApiKey) ctx.addIssue({ code: "custom", path: ["httpsmsApiKey"], message: "Required: the httpSMS API key from the phone's account" });
+    }
+    if (provider === "android" && v.androidPhoneNumber && v.ownerPhone && v.alertChannels.includes("sms")) {
+      const shop = normalizePhone(v.androidPhoneNumber, v.country);
+      const owner = normalizePhone(v.ownerPhone, v.country);
+      const semaphoreCanReach = Boolean(env.semaphoreApiKey) && /^\+639\d{9}$/.test(owner ?? "");
+      if (shop && shop === owner && !semaphoreCanReach)
+        ctx.addIssue({ code: "custom", path: ["ownerPhone"], message: "This is the shop phone itself, so SMS alerts would text the same phone. Use the owner's personal mobile or email alerts." });
     }
     if (v.alertChannels.includes("email") && !v.ownerEmail) ctx.addIssue({ code: "custom", path: ["ownerEmail"], message: "Required for email alerts" });
     if ((v.alertChannels.includes("sms") || v.alertChannels.includes("whatsapp")) && !v.ownerPhone && !v.ownerWhatsapp)
@@ -100,6 +125,13 @@ export const tenantInput = z
   });
 
 export type TenantInput = z.infer<typeof tenantInput>;
+
+function splitNumbers(raw: string): string[] {
+  return raw
+    .split(/[,\n;]+/)
+    .map((n) => n.trim())
+    .filter(Boolean);
+}
 
 export function slugify(name: string): string {
   return (
@@ -136,6 +168,14 @@ function toData(input: TenantInput) {
     forwardingNumber: input.forwardingNumber ? normalizePhone(input.forwardingNumber, input.country) : null,
     ownerPhone: input.ownerPhone ? normalizePhone(input.ownerPhone, input.country) : null,
     ownerWhatsapp: input.ownerWhatsapp ? normalizePhone(input.ownerWhatsapp, input.country) : null,
+    smsProvider: input.smsProvider ?? country.defaultSmsProvider ?? "twilio",
+    androidPhoneNumber: input.androidPhoneNumber ? normalizePhone(input.androidPhoneNumber, input.country) : null,
+    httpsmsApiKey: input.httpsmsApiKey ?? null,
+    httpsmsWebhookKey: input.httpsmsWebhookKey ?? null,
+    semaphoreSenderName: input.semaphoreSenderName ?? null,
+    ignoredNumbers: [...new Set(splitNumbers(input.ignoredNumbers ?? "").map((n) => normalizePhone(n, input.country)).filter((n): n is string => Boolean(n)))].join(","),
+    privacyNoticeUrl: input.privacyNoticeUrl ?? null,
+    firstMessageFooter: input.firstMessageFooter ?? "",
     alertChannels: alertChannels.join(","),
     commentReplyVariations: JSON.stringify(commentReplyVariations),
     businessHours: JSON.stringify(businessHours),

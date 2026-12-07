@@ -70,6 +70,8 @@ export interface AiTenantContext {
   orderLink: string | null;
   brandTone: string;
   customPrompt: string;
+  /** Country-specific language guidance (e.g. Taglish in the Philippines). */
+  languageNote?: string;
   catalog: Array<{ name: string; price: string; description: string; category: string; available: boolean }>;
   faqs: Array<{ question: string; answer: string }>;
 }

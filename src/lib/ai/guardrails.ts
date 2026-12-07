@@ -13,9 +13,11 @@ import type { AiReply, AiTenantContext } from "./types";
  * question is captured as `unanswered_question`, and the caller alerts the owner.
  */
 
-// Prefix currency symbols used by our markets: $, A$, NZ$, C$, US$, £, €; plus EU-style suffix ("12,50 €", "40€") and ISO codes ("EUR 40", "40 GBP").
-const MONEY_PREFIX_RE = /(?:[$£€]|\b(?:USD|AUD|NZD|CAD|GBP|EUR)\s?)\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/gi;
-const MONEY_SUFFIX_RE = /\b(\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,(\d{1,2}))?\s?(?:€|\b(?:EUR|GBP|USD|AUD|NZD|CAD)\b)/gi;
+// Prefix currency symbols used by our markets: $, A$, NZ$, C$, US$, £, €, ₱; plus EU-style suffix ("12,50 €", "40€") and ISO codes ("EUR 40", "40 GBP", "Php 500", "500 pesos").
+const MONEY_PREFIX_RE = /(?:[$£€₱]|\b(?:USD|AUD|NZD|CAD|GBP|EUR|PHP)\.?\s?)\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/gi;
+const MONEY_SUFFIX_RE = /\b(\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,(\d{1,2}))?\s?(?:€|\b(?:EUR|GBP|USD|AUD|NZD|CAD|PHP|pesos?)\b)/gi;
+// Filipino shorthand "P500" / "P1,500" (capital P glued to 3+ digits, so "P2" or "4P" never match).
+const PESO_P_RE = /\bP(\d{1,3}(?:,\d{3})+|\d{3,})(?:\.(\d{1,2}))?\b/g;
 const PERCENT_RE = /(\d{1,3})\s?%/g;
 const PROMO_RE = /\b(discount(?:ed)?|coupon|promo(?:tion)?(?:\s*code)?|voucher|deal|sale price|special offer|% ?off|percent off|bogo|buy one get one|complimentary|on the house|for free|free of charge|waive[ds]?)\b/i;
 const RUDE_RE = /\b(f+u+c+k\w*|sh[i1]t\w*|bitch\w*|asshole|bastard|damn|crap|idiot|stupid|dumb|shut up|moron|loser)\b/i;
@@ -31,6 +33,7 @@ export function extractAmounts(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(MONEY_PREFIX_RE)) out.push(normalizeAmount(m[1]!, m[2]));
   for (const m of text.matchAll(MONEY_SUFFIX_RE)) out.push(normalizeAmount(m[1]!.replace(/[.\s]/g, ""), m[2]));
+  for (const m of text.matchAll(PESO_P_RE)) out.push(normalizeAmount(m[1]!, m[2]));
   return out;
 }
 

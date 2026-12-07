@@ -75,3 +75,8 @@ This is the list of failure modes, race conditions and real-world small-business
 | 48 | Demo traffic polluting ROI | Demo/sandbox conversations are flagged `isSandbox` and excluded from stats. Demo tenants never send real messages. |
 | 49 | Admin panel exposure | Password login with an HMAC-signed, httpOnly, SameSite cookie. Middleware guards `/admin` and `/api/admin`. Webhooks are public but signature-verified. Cron is protected by `CRON_SECRET`. |
 | 50 | Demo abuse (public page burning AI credits) | Per-IP rate limit on demo endpoints, plus an optional `DEMO_REQUIRE_LOGIN`. |
+
+
+## Philippines mode (added Dec 2026)
+
+The 17 Philippine-specific failure modes (duplicate/late httpSMS events, carrier short codes and alphanumeric senders, family numbers on a shared phone, Filipino opt-out words, first-text DPA footer, failed sends, phone offline alerts, owner alerts that must not text the shop phone, forged webhooks, paused clients, PH number formats, Semaphore's "TEST" quirk, missing Messenger/privacy links, peso price guardrail, Taglish) and the process-only risks (manual replies from the phone, carrier anti-spam, battery savers, dual SIM) are listed with how each is handled in [LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md](./LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md#edge_case_audit), and tested in `tests/integration/ph-android.test.ts`.
