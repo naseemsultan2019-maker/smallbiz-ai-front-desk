@@ -14,7 +14,7 @@ const body = z.object({
   preset: z.enum(Object.keys(PRESETS) as [PresetKey, ...PresetKey[]]),
   businessName: z.string().trim().min(2).max(80),
   products: z.array(z.object({ name: z.string().trim().max(80), price: z.string().trim().max(30) })).max(3).default([]),
-  country: z.enum(["US", "CA", "GB", "IE", "AU", "NZ", "DE", "FR", "ES", "IT", "NL"]).optional(),
+  country: z.enum(["US", "CA", "GB", "IE", "AU", "NZ", "DE", "FR", "ES", "IT", "NL", "PH"]).optional(),
   ownerName: z.string().trim().max(60).optional(),
 });
 

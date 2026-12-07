@@ -44,13 +44,13 @@ function overlapScore(query: string[], target: string): number {
 const INTENT_PATTERNS: Array<[Intent, RegExp]> = [
   ["complaint", /\b(refund|complain|terrible|worst|unacceptable|angry|ridiculous|scam|broken|damaged|late)\b/i],
   ["human_request", /\b(real|live)\s+(person|human)|\b(speak|talk)\s+(to|with)\s+(a\s+)?(human|person|someone|owner|manager)|\bcall\s+me\b/i],
-  ["booking", /\b(book|booking|appointment|appt|schedule|reserve|reservation|slot|opening|come\s+out|estimate|visit)\b/i],
+  ["booking", /\b(pa-?book|pa-?schedule|pa-?reserve|book|booking|appointment|appt|schedule|reserve|reservation|slot|opening|come\s+out|estimate|visit)\b/i],
   ["order", /\b(order|buy|purchase|checkout|cart|pickup|pick\s+up|take\s+it|want\s+it|i('|’)?ll\s+take)\b/i],
   ["shipping", /\b(ship|shipping|deliver|delivery|tracking|arrive|international)\b/i],
-  ["pricing", /\b(price|prices|pricing|cost|costs|how\s+much|hm+|rate|rates|fee|fees|quote|charge|\$)\b/i],
+  ["pricing", /\b(price|prices|pricing|cost|costs|how\s+much|hm+|rate|rates|fee|fees|quote|charge|magkano|presyo|halaga|\$|₱)\b/i],
   ["availability", /\b(available|availability|in\s+stock|stock|sold\s+out|have\s+any|do\s+you\s+have|size|sizes|color|colour)\b/i],
   ["hours", /\b(hours|open|close|closing|opening|today|tonight|weekend|sunday|saturday)\b/i],
-  ["location", /\b(where|address|located|location|directions|parking|near)\b/i],
+  ["location", /\b(saan|nasaan|where|address|located|location|directions|parking|near)\b/i],
   ["greeting", /^\s*(hi|hey|hello|yo|good\s+(morning|afternoon|evening)|hiya)\b[\s!.?]*$/i],
 ];
 

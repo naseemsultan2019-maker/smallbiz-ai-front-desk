@@ -54,6 +54,7 @@ export function presetContext(key: PresetKey, now: Date = new Date()): AiTenantC
     orderLink: t.orderLink,
     brandTone: t.brandTone,
     customPrompt: t.customPrompt,
+    languageNote: country.languageNote,
     catalog: t.catalogItems.map((c) => ({ name: c.name, price: c.price, description: c.description, category: c.category, available: c.available })),
     faqs: t.faqs.map((f) => ({ question: f.question, answer: f.answer })),
   };

@@ -73,7 +73,7 @@ interface CommentResult {
   reason?: string;
 }
 
-const SYMBOL: Record<string, string> = { USD: "$", CAD: "C$", AUD: "A$", NZD: "NZ$", GBP: "£", EUR: "€" };
+const SYMBOL: Record<string, string> = { USD: "$", CAD: "C$", AUD: "A$", NZD: "NZ$", GBP: "£", EUR: "€", PHP: "₱" };
 const COUNTRIES = [
   ["US", "🇺🇸 United States"],
   ["CA", "🇨🇦 Canada"],
@@ -86,6 +86,7 @@ const COUNTRIES = [
   ["ES", "🇪🇸 Spain"],
   ["IT", "🇮🇹 Italy"],
   ["NL", "🇳🇱 Netherlands"],
+  ["PH", "🇵🇭 Philippines"],
 ] as const;
 
 function newSessionId(): string {

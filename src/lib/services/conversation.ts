@@ -5,6 +5,8 @@ import { errorMessage, safeJsonParse } from "../json";
 import { isOptedOut } from "../compliance";
 import { describeHours, formatLocal, isWithinBusinessHours } from "../time";
 import { resolveTwilioCredentials, sendTwilioMessage, type SendResult } from "../messaging/twilio";
+import { sendHttpSms } from "../messaging/httpsms";
+import { countryProfile } from "../regions";
 import { isWithinMetaWindow, sendMetaDm } from "../messaging/meta";
 import type { AiTenantContext, Channel, CustomerDetails, HistoryTurn } from "../ai/types";
 import { formatPhone } from "../phone";
@@ -22,6 +24,11 @@ export async function loadTenantByTwilioNumber(number: string): Promise<TenantWi
   return loadTenant({ twilioNumber: number });
 }
 
+/** Client whose Android phone (httpSMS) uses this SIM number. */
+export async function loadTenantByAndroidNumber(number: string): Promise<TenantWithData | null> {
+  return loadTenant({ androidPhoneNumber: number });
+}
+
 export function buildTenantContext(tenant: TenantWithData, now: Date = new Date()): AiTenantContext {
   return {
     name: tenant.name,
@@ -37,6 +44,7 @@ export function buildTenantContext(tenant: TenantWithData, now: Date = new Date(
     orderLink: tenant.orderLink,
     brandTone: tenant.brandTone,
     customPrompt: tenant.customPrompt,
+    languageNote: countryProfile(tenant.country).languageNote,
     catalog: tenant.catalogItems.map((c) => ({
       name: c.name,
       price: c.price,
@@ -227,10 +235,17 @@ export async function sendOutbound(p: OutboundParams): Promise<OutboundResult> {
     if (simulated) {
       result = { ok: true };
     } else if (p.conversation.channel === "sms") {
-      const creds = resolveTwilioCredentials(p.tenant);
-      if (!creds) result = { ok: false, error: "Twilio credentials not configured" };
-      else if (!p.tenant.twilioNumber) result = { ok: false, error: "Tenant has no Twilio number" };
-      else result = await sendTwilioMessage(creds, p.tenant.twilioNumber, p.contact.phone!, p.body);
+      if (p.tenant.smsProvider === "android") {
+        // Sent from the client's own SIM via httpSMS, so the customer sees the number they called.
+        if (!p.tenant.httpsmsApiKey) result = { ok: false, error: "httpSMS API key not configured" };
+        else if (!p.tenant.androidPhoneNumber) result = { ok: false, error: "Client has no Android phone number" };
+        else result = await sendHttpSms(p.tenant.httpsmsApiKey, p.tenant.androidPhoneNumber, p.contact.phone!, p.body, message.id);
+      } else {
+        const creds = resolveTwilioCredentials(p.tenant);
+        if (!creds) result = { ok: false, error: "Twilio credentials not configured" };
+        else if (!p.tenant.twilioNumber) result = { ok: false, error: "Tenant has no Twilio number" };
+        else result = await sendTwilioMessage(creds, p.tenant.twilioNumber, p.contact.phone!, p.body);
+      }
     } else {
       const recipient = p.conversation.channel === "messenger" ? p.contact.psid : p.contact.igsid;
       if (!p.tenant.metaPageAccessToken) result = { ok: false, error: "Meta page access token not configured" };

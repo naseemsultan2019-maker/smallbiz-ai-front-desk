@@ -5,7 +5,7 @@ import { countryProfile } from "../regions";
  * Realistic sample businesses. Used by the database seed AND by the /demo simulator
  * (as templates when a prospect's own business name + products are typed in).
  */
-export type PresetKey = "boutique" | "clinic" | "home_repair" | "bakery";
+export type PresetKey = "boutique" | "clinic" | "home_repair" | "bakery" | "ph_salon";
 
 const weekdays = (open: string, close: string) => ({ mon: [[open, close]], tue: [[open, close]], wed: [[open, close]], thu: [[open, close]], fri: [[open, close]] }) as Record<string, Array<[string, string]>>;
 
@@ -312,12 +312,87 @@ export const PRESETS: Record<PresetKey, Preset> = {
       ],
     },
   },
+  ph_salon: {
+    key: "ph_salon",
+    label: "Philippines Salon & Nail Spa",
+    emoji: "💅",
+    tagline: "Quezon City salon answering Messenger and texts in Taglish, prices in pesos",
+    sampleQuestions: ["magkano po rebond?", "Pwede pa-book ng gel manicure bukas 3pm?", "Saan po kayo located?", "Can someone call me po? Bridal package inquiry"],
+    tenant: {
+      name: "Ganda Lounge Salon",
+      niche: "hair salon and nail spa",
+      country: "PH",
+      currency: "PHP",
+      timezone: "Asia/Manila",
+      businessHours: { mon: [["10:00", "20:00"]], tue: [["10:00", "20:00"]], wed: [["10:00", "20:00"]], thu: [["10:00", "20:00"]], fri: [["10:00", "21:00"]], sat: [["09:00", "21:00"]], sun: [["10:00", "19:00"]] },
+      quietHoursStart: "21:00",
+      quietHoursEnd: "08:00",
+      twilioNumber: null,
+      twilioAccountSid: null,
+      twilioAuthToken: null,
+      forwardingNumber: null,
+      ringTimeoutSeconds: 20,
+      smsProvider: "android",
+      metaPageId: null,
+      metaPageAccessToken: null,
+      instagramAccountId: null,
+      ownerName: "Ate Joy",
+      ownerPhone: "+639170000000",
+      ownerEmail: "hello@gandalounge.example",
+      ownerWhatsapp: null,
+      alertChannels: ["sms", "email"],
+      alphaSenderId: null,
+      bookingLink: "https://gandalounge.example/book",
+      orderLink: null,
+      website: "https://gandalounge.example",
+      address: "2/F Tomas Morato Ave. cor. Scout Rallos, Quezon City (beside the milk tea shop)",
+      brandTone: "warm, polite and friendly, like a helpful ate at the front desk; uses 'po' with customers",
+      customPrompt:
+        "Rebond and color prices depend on hair length: always ask for length (short, medium, long) before confirming the final price. Bridal and debut packages always go to Ate Joy. We accept GCash, Maya, cash and cards. Walk-ins welcome but bookings get priority.",
+      missedCallTemplate: "Hi po! Ganda Lounge Salon here. Sorry we missed your call! Paano po namin kayo matutulungan? Book here: {link}",
+      afterHoursTemplate: "Hi po! Ganda Lounge Salon here. Sarado na po kami ngayon pero natanggap namin ang tawag ninyo. Text lang po kayo at sasagutin namin agad. {link}",
+      avgOrderValue: 1800,
+      closeRate: 0.4,
+      monthlyFee: 2500,
+      cooldownMinutes: 60,
+      followUpHours: 4,
+      dataRetentionDays: 365,
+      privacyNoticeUrl: "https://gandalounge.example/privacy",
+      missedCallEnabled: true,
+      smsAiEnabled: true,
+      messengerEnabled: true,
+      instagramEnabled: true,
+      commentToDmEnabled: true,
+      followUpEnabled: true,
+      commentKeywords: "hm,how much,magkano,price,presyo,pm,pm sent,dm,avail,available,interested,info,book",
+      commentReplyVariations: ["Hi {name}! PM sent po 💕", "Check your inbox po {name}! ✨", "Sent you the details {name}, salamat po! 💅"],
+      isDemo: true,
+      active: true,
+      catalogItems: [
+        { name: "Haircut (Women)", price: "₱350", description: "Includes shampoo and blow-dry", category: "Hair", available: true },
+        { name: "Haircut (Men)", price: "₱200", description: "", category: "Hair", available: true },
+        { name: "Hair Rebond", price: "₱2,500 to ₱4,500", description: "Short ₱2,500, medium ₱3,500, long ₱4,500. 4 to 5 hours", category: "Hair", available: true },
+        { name: "Hair Color", price: "from ₱1,500", description: "Price depends on length and brand", category: "Hair", available: true },
+        { name: "Keratin Treatment", price: "₱2,000", description: "", category: "Hair", available: true },
+        { name: "Gel Manicure", price: "₱450", description: "Lasts 2 to 3 weeks", category: "Nails", available: true },
+        { name: "Classic Mani + Pedi", price: "₱350", description: "", category: "Nails", available: true },
+        { name: "Foot Spa", price: "₱500", description: "", category: "Nails", available: true },
+        { name: "Bridal Hair & Makeup Package", price: "Ask for quote", description: "Trial session included", category: "Packages", available: true },
+      ],
+      faqs: [
+        { question: "Do you accept walk-ins?", answer: "Yes po, walk-ins are welcome, but customers with bookings are served first. Weekends are busy, so booking is best." },
+        { question: "How do I pay?", answer: "We accept cash, GCash, Maya and credit/debit cards." },
+        { question: "Is there parking?", answer: "Yes po, free street parking on Scout Rallos and paid parking at the building basement." },
+        { question: "Do you require a deposit?", answer: "Only for rebond, color and bridal bookings: ₱500 via GCash to confirm your slot, deducted from your bill." },
+      ],
+    },
+  },
 };
 
 export const PRESET_LIST = Object.values(PRESETS);
 
 /** Reserved fictional numbers (never routable) used as the owner phone on demo businesses. */
-const DEMO_OWNER_PHONE: Record<string, string> = { GB: "+447700900000", AU: "+61491570156", US: "+16175550100", CA: "+14165550100" };
+const DEMO_OWNER_PHONE: Record<string, string> = { GB: "+447700900000", AU: "+61491570156", US: "+16175550100", CA: "+14165550100", PH: "+639170000000" };
 
 /**
  * Builds a demo tenant for a prospect: their business name, owner name and up to 3 products
@@ -374,11 +449,11 @@ export function prospectTenant(
         }))
       : sameCountry
         ? base.catalogItems
-        : base.catalogItems.map((c) => ({ ...c, price: c.price.replace(/[$£€]/g, currencySymbol(currency)) })),
-    faqs: base.faqs.map((f) => ({ question: swap(f.question), answer: sameCountry ? swap(f.answer) : swap(f.answer).replace(/[$£€]/g, currencySymbol(currency)) })),
+        : base.catalogItems.map((c) => ({ ...c, price: c.price.replace(/[$£€₱]/g, currencySymbol(currency)) })),
+    faqs: base.faqs.map((f) => ({ question: swap(f.question), answer: sameCountry ? swap(f.answer) : swap(f.answer).replace(/[$£€₱]/g, currencySymbol(currency)) })),
   };
 }
 
 export function currencySymbol(currency: string): string {
-  return { USD: "$", CAD: "$", AUD: "$", NZD: "$", GBP: "£", EUR: "€" }[currency] ?? "$";
+  return { USD: "$", CAD: "$", AUD: "$", NZD: "$", GBP: "£", EUR: "€", PHP: "₱" }[currency] ?? "$";
 }

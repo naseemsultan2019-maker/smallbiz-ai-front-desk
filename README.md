@@ -1,6 +1,8 @@
 # AI Front Desk for Small Businesses
 
-Multi-tenant SaaS that answers every lead for small businesses in the US, UK, AU, NZ, IE, CA and EU. One install serves all your clients.
+Multi-tenant SaaS that answers every lead for small businesses in the US, UK, AU, NZ, IE, CA, EU and the Philippines. One install serves all your clients.
+
+- **Philippines mode:** the client's own Android phone (httpSMS app) catches missed calls and texts back from their real number, Semaphore sends owner alerts, Messenger is the lead channel, Taglish replies, peso prices, Data Privacy Act opt-out and privacy footer. See [the launch guide](./docs/LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md).
 
 - **Missed-call text-back** (Twilio): rings the owner first, then texts the caller if nobody picks up. Handles after-hours calls, per-caller cooldowns, and duplicate or withheld calls.
 - **2-way AI SMS:**
@@ -13,7 +15,7 @@ Multi-tenant SaaS that answers every lead for small businesses in the US, UK, AU
   - Handles photos, stickers and voice notes.
 - **Comment-to-DM:** keyword comments ("hm", "price?") get a varied public reply plus an instant private DM.
 - **Safety:**
-  - Grounded-pricing guardrail ($/£/€): no invented prices or discounts, ever.
+  - Grounded-pricing guardrail ($/£/€/₱): no invented prices or discounts, ever.
   - Prompt-injection defence, spam, auto-responder and bot-loop detection, rate limits, abuse handling.
   - STOP/HELP/START per client with country wording.
   - GDPR export, erase and retention.
@@ -53,6 +55,7 @@ No API keys are needed to try it. A deterministic offline responder answers from
 ## Docs
 
 - **[DEPLOYMENT_AND_ONBOARDING.md](./DEPLOYMENT_AND_ONBOARDING.md):** production deploy (Vercel or VPS, Postgres), Twilio and Meta setup, country SMS rules (A2P 10DLC, UK/AU/EU), onboarding a client, demo script, compliance, troubleshooting, and what is and isn't verified live.
+- **[docs/LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md](./docs/LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md):** step-by-step launch for both markets: accounts to create, the Philippine version (client's own Android phone via httpSMS, Semaphore alerts, Messenger first, Data Privacy Act), and pricing in pesos and USD/GBP/AUD/EUR.
 - **[docs/EDGE_CASE_AUDIT.md](./docs/EDGE_CASE_AUDIT.md):** 50 failure modes, race conditions and real-world small-business edge cases, and how each is handled.
 
 ## Stack

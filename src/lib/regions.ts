@@ -1,5 +1,5 @@
 /**
- * Country profiles for the markets served (US, CA, UK, IE, AU, NZ and EU).
+ * Country profiles for the markets served (US, CA, UK, IE, AU, NZ, EU and the Philippines).
  * Drives phone normalisation, currency, compliance wording and quiet-hour defaults.
  */
 export interface CountryProfile {
@@ -19,6 +19,16 @@ export interface CountryProfile {
   alphaSenderAllowed: boolean;
   /** Extra local-language opt-out words honoured in addition to STOP etc. */
   extraStopWords: string[];
+  /** Default SMS rail for new clients in this country ("twilio" or "android"). */
+  defaultSmsProvider?: "twilio" | "android";
+  /**
+   * Add an opt-out (and privacy notice) line to the first proactive text a contact receives.
+   * PH: NTC Memorandum Circular 03-03-2005 requires an opt-out in commercial SMS, and the Data Privacy Act
+   * requires telling people how their data is used at or before collection.
+   */
+  firstContactOptOutFooter?: boolean;
+  /** Language guidance for the AI (e.g. mirror Taglish in PH). */
+  languageNote?: string;
 }
 
 export const COUNTRIES: Record<string, CountryProfile> = {
@@ -33,10 +43,29 @@ export const COUNTRIES: Record<string, CountryProfile> = {
   ES: { code: "ES", name: "Spain", dialCode: "34", trunkPrefix: null, nsnLengths: [9], currency: "EUR", defaultTimezone: "Europe/Madrid", quietHours: ["21:00", "09:00"], ratesDisclosure: false, alphaSenderAllowed: true, extraStopWords: ["BAJA", "PARAR"] },
   IT: { code: "IT", name: "Italy", dialCode: "39", trunkPrefix: null, nsnLengths: [9, 10], currency: "EUR", defaultTimezone: "Europe/Rome", quietHours: ["21:00", "09:00"], ratesDisclosure: false, alphaSenderAllowed: true, extraStopWords: ["ANNULLA", "DISISCRIVI"] },
   NL: { code: "NL", name: "Netherlands", dialCode: "31", trunkPrefix: "0", nsnLengths: [9], currency: "EUR", defaultTimezone: "Europe/Amsterdam", quietHours: ["20:00", "08:00"], ratesDisclosure: false, alphaSenderAllowed: true, extraStopWords: ["AFMELDEN"] },
+  // Philippines: mobiles are 09XX XXX XXXX (NSN 10 digits, 9XXXXXXXXX); Metro Manila landlines (02) 8XXX XXXX and
+  // provincial landlines (0XX) XXX XXXX are 9 digits after the trunk 0. No DST in Asia/Manila.
+  PH: {
+    code: "PH",
+    name: "Philippines",
+    dialCode: "63",
+    trunkPrefix: "0",
+    nsnLengths: [9, 10],
+    currency: "PHP",
+    defaultTimezone: "Asia/Manila",
+    quietHours: ["21:00", "08:00"],
+    ratesDisclosure: false,
+    alphaSenderAllowed: true,
+    extraStopWords: ["TIGIL", "HINTO", "ITIGIL", "AYOKO NA", "AYAW KO NA", "UNSUB"],
+    defaultSmsProvider: "android",
+    firstContactOptOutFooter: true,
+    languageNote:
+      "Customers in the Philippines often write in English, Filipino (Tagalog) or Taglish, and use 'po'/'opo' for politeness. Reply in the same language mix the customer uses, keep 'po' when they use it, and quote prices exactly as listed (e.g. ₱1,500).",
+  },
 };
 
 export const SUPPORTED_COUNTRIES = Object.keys(COUNTRIES);
-export const SUPPORTED_CURRENCIES = ["USD", "CAD", "GBP", "EUR", "AUD", "NZD"];
+export const SUPPORTED_CURRENCIES = ["USD", "CAD", "GBP", "EUR", "AUD", "NZD", "PHP"];
 
 export function countryProfile(code: string | null | undefined): CountryProfile {
   return COUNTRIES[(code ?? "US").toUpperCase()] ?? COUNTRIES.US!;

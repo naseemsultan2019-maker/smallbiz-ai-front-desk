@@ -42,6 +42,9 @@ export function formatPhone(e164: string | null | undefined): string {
   if (!e164) return "";
   const nanp = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164);
   if (nanp) return `(${nanp[1]}) ${nanp[2]}-${nanp[3]}`;
+  // Philippine mobiles: +63 917 123 4567 (how Filipinos read them back, minus the leading 0)
+  const phMobile = /^\+63(9\d{2})(\d{3})(\d{4})$/.exec(e164);
+  if (phMobile) return `+63 ${phMobile[1]} ${phMobile[2]} ${phMobile[3]}`;
   const c = countryOfE164(e164);
   if (!c) return e164;
   const rest = e164.slice(1 + c.dialCode.length);

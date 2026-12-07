@@ -2,7 +2,9 @@
 
 This is the AI front desk for small businesses: missed-call text-back, 2-way AI SMS, Messenger and Instagram DMs, comment-to-DM, owner handoff alerts, ROI reports and the `/demo` pitch simulator. It runs one install for all your clients (multi-tenant).
 
-It's written for an operator in the Philippines (Asia/Manila) serving clients in the US, Canada, UK, Ireland, Australia, New Zealand and the EU.
+It's written for an operator in the Philippines (Asia/Manila) serving clients in the US, Canada, UK, Ireland, Australia, New Zealand and the EU, and, since Dec 2026, local Philippine clients too.
+
+> **Launching in the Philippines or picking accounts and prices for either market?** Start with **[docs/LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md](./docs/LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md)**. Philippine clients use their own Android phone (httpSMS app) instead of Twilio, Semaphore for owner alerts, and Messenger as the lead channel.
 
 ---
 
@@ -157,6 +159,10 @@ The full commented list is in `.env.example`.
 | `TWILIO_WHATSAPP_FROM` | for WhatsApp alerts | For example `whatsapp:+14155238886` |
 | `META_APP_ID` / `META_APP_SECRET` / `META_VERIFY_TOKEN` | yes for Meta | In production, Meta webhooks are rejected if the secret is missing. |
 | `RESEND_API_KEY` / `ALERT_EMAIL_FROM` | for email alerts | Verify your sending domain in Resend first. |
+| `HTTPSMS_WEBHOOK_SIGNING_KEY` | yes for PH clients | Signing key for httpSMS webhooks (`/api/webhooks/httpsms`). A client can have their own key in the dashboard instead. |
+| `HTTPSMS_API_BASE` | no | Default `https://api.httpsms.com`. Change only if you self-host httpSMS. |
+| `SEMAPHORE_API_KEY` / `SEMAPHORE_SENDER_NAME` | for PH owner alerts | One-way SMS to +63 mobiles (~₱0.56/text). Per-client sender names go in the dashboard. |
+| `OPERATOR_ALERT_EMAIL` | recommended for PH | You're emailed when a PH client's Android phone goes offline (their missed-call texts stop). |
 | `DRY_RUN_OUTBOUND` | no | `true` records every outbound message without sending it. Use it for staging. |
 | `DEMO_REQUIRE_LOGIN` | no | `true` puts `/demo` behind the admin login. |
 

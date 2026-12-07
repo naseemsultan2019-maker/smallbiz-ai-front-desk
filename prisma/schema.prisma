@@ -35,6 +35,30 @@ model Tenant {
   twilioAuthToken        String?
   forwardingNumber       String?
   ringTimeoutSeconds     Int      @default(20)
+  // Which SMS rail this client uses for missed-call detection + 2-way texting:
+  //   "twilio"  = Twilio number + call forwarding (US/CA/UK/IE/AU/NZ/EU)
+  //   "android" = the client's own Android phone + SIM running the httpSMS app (Philippines, or anywhere a
+  //               local SIM is cheaper than Twilio). Missed calls are reported by the phone; texts go out from
+  //               the client's real number, so customers can reply and call back the number they already know.
+  smsProvider            String   @default("twilio")
+  // E.164 number of the SIM inside the client's Android phone (the "owner" field in httpSMS webhooks)
+  androidPhoneNumber     String?  @unique
+  // httpSMS API key (Settings -> API key in the httpSMS dashboard of the account the phone is logged in to)
+  httpsmsApiKey          String?
+  // httpSMS webhook signing key (falls back to the global HTTPSMS_WEBHOOK_SIGNING_KEY)
+  httpsmsWebhookKey      String?
+  // Last heartbeat seen from the phone: unknown | online | offline
+  androidStatus          String   @default("unknown")
+  androidStatusAt        DateTime?
+  // Semaphore (PH) sender name for one-way owner alerts to Philippine mobiles (must be approved in Semaphore)
+  semaphoreSenderName    String?
+  // Numbers the AI must never answer or text (owner, family, suppliers, staff). Comma separated E.164.
+  ignoredNumbers         String   @default("")
+  // Data Privacy Act / GDPR: link to the client's privacy notice, offered in the first proactive text
+  privacyNoticeUrl       String?
+  // Appended to the FIRST proactive text a contact ever receives (e.g. "Reply STOP to opt out.").
+  // Empty = the country default (PH adds an opt-out + privacy line; other countries add nothing).
+  firstMessageFooter     String   @default("")
   // Meta
   metaPageId             String?  @unique
   metaPageAccessToken    String?

@@ -34,6 +34,8 @@ export function stubFetch() {
     n++;
     if (url.includes("api.twilio.com")) return Response.json({ sid: uid("SMout") }, { status: 201 });
     if (url.includes("graph.facebook.com")) return Response.json({ message_id: uid("m_out_"), id: uid("c_out_") });
+    if (url.includes("api.httpsms.com")) return Response.json({ data: { id: uid("hs-out-"), status: "pending" }, message: "message added to queue", status: "success" });
+    if (url.includes("semaphore.co")) return Response.json([{ message_id: n, status: "Pending", recipient: "639000000000" }]);
     return Response.json({ id: `x${n}` });
   });
   vi.stubGlobal("fetch", fn);
@@ -41,6 +43,9 @@ export function stubFetch() {
     calls,
     twilio: () => calls.filter((c) => c.url.includes("api.twilio.com")),
     graph: () => calls.filter((c) => c.url.includes("graph.facebook.com")),
+    httpsms: () => calls.filter((c) => c.url.includes("api.httpsms.com")),
+    semaphore: () => calls.filter((c) => c.url.includes("semaphore.co")),
+    resend: () => calls.filter((c) => c.url.includes("api.resend.com")),
     reset: () => calls.splice(0, calls.length),
   };
 }
