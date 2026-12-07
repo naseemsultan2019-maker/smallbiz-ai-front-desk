@@ -1,0 +1,253 @@
+// Multi-tenant schema for the Small Business Automation platform.
+// SQLite is the zero-cost default. To use Postgres, change `provider` to
+// "postgresql" and point DATABASE_URL at your database (see DEPLOYMENT_AND_ONBOARDING.md).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id                     String   @id @default(cuid())
+  name                   String
+  slug                   String   @unique
+  niche                  String   @default("general")
+  timezone               String   @default("America/New_York")
+  // ISO 3166-1 alpha-2 country of the business (drives phone parsing, compliance wording, quiet-hour defaults)
+  country                String   @default("US")
+  // ISO 4217 currency used in ROI + value reports
+  currency               String   @default("USD")
+  // Alphanumeric sender ID (UK/EU/AU only, one-way) used for owner alerts when allowed
+  alphaSenderId          String?
+  // GDPR/UK-GDPR retention: messages and inactive contacts older than this are purged
+  dataRetentionDays      Int      @default(365)
+  // JSON: { "mon": [["09:00","17:00"]], "tue": [...], ... }  (empty array = closed)
+  businessHours          String   @default("{}")
+  quietHoursStart        String   @default("21:00")
+  quietHoursEnd          String   @default("08:00")
+  // Telephony
+  twilioNumber           String?  @unique
+  twilioAccountSid       String?
+  twilioAuthToken        String?
+  forwardingNumber       String?
+  ringTimeoutSeconds     Int      @default(20)
+  // Meta
+  metaPageId             String?  @unique
+  metaPageAccessToken    String?
+  instagramAccountId     String?  @unique
+  // Owner alerting
+  ownerName              String   @default("")
+  ownerPhone             String?
+  ownerEmail             String?
+  ownerWhatsapp          String?
+  alertChannels          String   @default("sms")
+  // Links + brand
+  bookingLink            String?
+  orderLink              String?
+  address                String?
+  website                String?
+  brandTone              String   @default("friendly, warm and concise")
+  customPrompt           String   @default("")
+  missedCallTemplate     String   @default("Hi! This is {business}. Sorry we missed your call! How can we help? You can also book here: {link}")
+  afterHoursTemplate     String   @default("Hi! This is {business}. We're closed right now but we got your call. Text us what you need and we'll help right away. {link}")
+  // ROI assumptions
+  avgOrderValue          Float    @default(100)
+  closeRate              Float    @default(0.3)
+  // Behaviour
+  cooldownMinutes        Int      @default(60)
+  followUpHours          Int      @default(4)
+  missedCallEnabled      Boolean  @default(true)
+  smsAiEnabled           Boolean  @default(true)
+  messengerEnabled       Boolean  @default(true)
+  instagramEnabled       Boolean  @default(true)
+  commentToDmEnabled     Boolean  @default(true)
+  followUpEnabled        Boolean  @default(true)
+  commentKeywords        String   @default("price,how much,hm,hmu,link,cost,available,interested,info,dm")
+  // JSON array of strings
+  commentReplyVariations String   @default("[]")
+  monthlyFee             Float    @default(250)
+  isDemo                 Boolean  @default(false)
+  active                 Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  catalogItems  CatalogItem[]
+  faqs          Faq[]
+  contacts      Contact[]
+  conversations Conversation[]
+  messages      Message[]
+  optOuts       OptOut[]
+  callEvents    CallEvent[]
+  handoffAlerts HandoffAlert[]
+  commentEvents CommentEvent[]
+}
+
+model CatalogItem {
+  id          String  @id @default(cuid())
+  tenantId    String
+  name        String
+  price       String
+  description String  @default("")
+  category    String  @default("")
+  available   Boolean @default(true)
+  sortOrder   Int     @default(0)
+  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model Faq {
+  id        String @id @default(cuid())
+  tenantId  String
+  question  String
+  answer    String
+  sortOrder Int    @default(0)
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  tenantId  String
+  phone     String?
+  psid      String?
+  igsid     String?
+  name      String?
+  email     String?
+  // JSON of extracted details (address, service requested, preferred time...)
+  details   String   @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  conversations Conversation[]
+
+  @@unique([tenantId, phone])
+  @@unique([tenantId, psid])
+  @@unique([tenantId, igsid])
+}
+
+model Conversation {
+  id                    String    @id @default(cuid())
+  tenantId              String
+  contactId             String
+  channel               String // sms | messenger | instagram
+  status                String    @default("active") // active | paused | closed
+  aiEnabled             Boolean   @default(true)
+  pausedReason          String?
+  leadTemperature       String    @default("cold") // cold | warm | hot
+  lastIntent            String?
+  source                String    @default("inbound") // missed_call | inbound | comment
+  isSandbox             Boolean   @default(false)
+  lastInboundAt         DateTime?
+  lastOutboundAt        DateTime?
+  lastCustomerMessageAt DateTime?
+  followUpDueAt         DateTime?
+  followUpSentAt        DateTime?
+  handoffAt             DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  tenant                Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contact               Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  messages      Message[]
+  handoffAlerts HandoffAlert[]
+
+  @@unique([tenantId, contactId, channel])
+  @@index([tenantId, updatedAt])
+  @@index([followUpDueAt])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  tenantId       String
+  conversationId String
+  direction      String // inbound | outbound
+  sender         String // customer | ai | owner | system
+  channel        String
+  body           String
+  externalId     String?      @unique
+  status         String       @default("sent") // received | pending | sent | simulated | failed | blocked | note (internal timeline note, never sent)
+  error          String?
+  meta           String       @default("{}")
+  createdAt      DateTime     @default(now())
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([tenantId, createdAt])
+}
+
+model OptOut {
+  id        String   @id @default(cuid())
+  tenantId  String
+  phone     String
+  keyword   String   @default("STOP")
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, phone])
+}
+
+model CallEvent {
+  id        String   @id @default(cuid())
+  tenantId  String
+  callSid   String   @unique
+  fromPhone String
+  toPhone   String
+  status    String
+  missed    Boolean  @default(false)
+  reason    String?
+  textSent  Boolean  @default(false)
+  skipped   String?
+  isSandbox Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, fromPhone, createdAt])
+}
+
+model HandoffAlert {
+  id             String       @id @default(cuid())
+  tenantId       String
+  conversationId String
+  // handoff = AI paused + owner takes over; question = unanswered question captured (AI keeps running); loop = bot-loop/abuse safety stop
+  kind           String       @default("handoff")
+  reason         String
+  // JSON array of 3 bullet strings
+  summary        String
+  channels       String
+  deliveredVia   String       @default("")
+  errors         String       @default("")
+  isSandbox      Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+model CommentEvent {
+  id             String   @id @default(cuid())
+  tenantId       String
+  platform       String // facebook | instagram
+  commentId      String   @unique
+  postId         String?
+  fromId         String
+  fromName       String?
+  text           String
+  matchedKeyword String?
+  publicReply    String?
+  dmSent         Boolean  @default(false)
+  error          String?
+  createdAt      DateTime @default(now())
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
