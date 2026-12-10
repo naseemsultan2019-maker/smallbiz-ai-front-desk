@@ -39,7 +39,7 @@ npm run db:seed
 npm run dev        # http://localhost:3000/demo  and  /admin (password = ADMIN_PASSWORD)
 ```
 
-No API keys are needed to try it. A deterministic offline responder answers from catalog and FAQ. Add `ANTHROPIC_API_KEY` to use Claude (`claude-opus-5-5` by default).
+No API keys are needed to try it. A deterministic offline responder answers from catalog and FAQ. Add `ANTHROPIC_API_KEY` to use Claude (`claude-haiku-5-5` by default, with one retry on `claude-sonnet-5-5` if Haiku's answer can't be used).
 
 ## Scripts
 

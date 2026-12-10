@@ -136,7 +136,7 @@ httpSMS is an open-source Android app plus API. Its free plan covers 200 SMS/mon
 3. Reply "magkano po?" and check that the AI answers from the price list.
 4. Reply "can I talk to a real person". The AI pauses, and the owner alert arrives by Semaphore and email.
 5. Reply "TIGIL". You get one unsubscribe confirmation, and nothing more after that.
-6. Turn on airplane mode for ~10 minutes. You should get the "shop phone is OFFLINE" email and SMS.
+6. Turn on airplane mode for a little over an hour. httpSMS only reports a phone as offline after about an hour without a heartbeat, so the "shop phone is OFFLINE" email and SMS arrive then, not sooner. Turn airplane mode off and check that you get the "back online" email.
 7. Message the test Facebook Page and check that the Messenger reply arrives.
 8. In the dashboard › conversations, check that every message shows **sent** (not failed).
 
