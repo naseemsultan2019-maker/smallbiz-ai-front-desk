@@ -29,8 +29,17 @@ export const env = {
   get anthropicApiKey() {
     return read("ANTHROPIC_API_KEY");
   },
+  /** Main model for customer replies. Haiku keeps the AI cost per client in pesos, not hundreds of pesos. */
   get anthropicModel() {
-    return read("ANTHROPIC_MODEL") ?? "claude-opus-5-5";
+    return read("ANTHROPIC_MODEL") ?? "claude-haiku-5-5";
+  },
+  /**
+   * Second try when the main model declines, runs out of room or returns no usable reply.
+   * Set ANTHROPIC_FALLBACK_MODEL="none" to skip it and go straight to the offline responder.
+   */
+  get anthropicFallbackModel(): string | undefined {
+    const v = read("ANTHROPIC_FALLBACK_MODEL") ?? "claude-sonnet-5-5";
+    return v.toLowerCase() === "none" ? undefined : v;
   },
   get openaiApiKey() {
     return read("OPENAI_API_KEY");

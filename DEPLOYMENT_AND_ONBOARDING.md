@@ -151,7 +151,8 @@ The full commented list is in `.env.example`.
 | `SESSION_SECRET` | yes | 32+ random characters (`openssl rand -hex 32`) |
 | `CRON_SECRET` | yes in prod | Protects `/api/cron/*`. Without it, cron endpoints are only open outside production. |
 | `OPERATOR_TIMEZONE` | no | Default `Asia/Manila`. Drives the dashboard clock and the dual timestamps (client's time and yours). |
-| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | recommended | Default model `claude-opus-5-5` |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | recommended | Default model `claude-haiku-5-5` |
+| `ANTHROPIC_FALLBACK_MODEL` | optional | Tried once when the main model declines or returns no usable reply. Default `claude-sonnet-5-5`; `none` turns it off. |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | optional | Alternative provider. Also enables voice-note transcription. |
 | `AI_PROVIDER` | no | Forces `anthropic`, `openai` or `fallback`. Auto-detected from the keys if unset. |
 | `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | yes for SMS | Global credentials. A client can also have their own subaccount credentials in the dashboard. |
@@ -300,7 +301,7 @@ Unanswered questions (for example "do you sell wedding gowns?") send a **questio
 
 ## 9. AI provider
 
-- **Anthropic (recommended):** set `ANTHROPIC_API_KEY`. The default model is `claude-opus-5-5`; override it with `ANTHROPIC_MODEL`.
+- **Anthropic (recommended):** set `ANTHROPIC_API_KEY`. The default model is `claude-haiku-5-5`, which keeps the AI cost of a typical client to a few pesos a month; override it with `ANTHROPIC_MODEL`. If Haiku declines or returns a reply that can't be used, the app tries `ANTHROPIC_FALLBACK_MODEL` (default `claude-sonnet-5-5`) once before the offline responder.
   - The app uses structured outputs, so every reply is schema-validated JSON: `reply_text`, `intent`, `lead_temperature`, `trigger_human_handoff`, `handoff_summary`, `extracted_customer_details` and `unanswered_question`.
   - It runs at low effort to keep replies fast and cheap. Expect a few seconds per reply.
 - **OpenAI:** set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`). It uses a strict JSON schema.
