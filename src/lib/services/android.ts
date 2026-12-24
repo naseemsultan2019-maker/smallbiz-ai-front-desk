@@ -3,10 +3,13 @@ import { env } from "../env";
 import { errorMessage, safeJsonParse } from "../json";
 import { normalizePhone } from "../phone";
 import { isWithinBusinessHours } from "../time";
+import { markMessageUndelivered } from "./delivery";
+import { rememberWebhook } from "./webhook-log";
 import { sendEmail } from "../messaging/email";
 import { sendSemaphoreSms, toSemaphoreNumber } from "../messaging/semaphore";
 import { HTTPSMS_CALL_PREFIX, HTTPSMS_EXTERNAL_PREFIX, verifyHttpSmsJwt, type HttpSmsEvent } from "../messaging/httpsms";
 import { loadTenantByAndroidNumber, type TenantWithData } from "./conversation";
+import { runInBackground } from "../background";
 import { handleInboundSms, isIgnoredNumber, processMissedCall } from "./sms";
 
 /**
@@ -39,6 +42,13 @@ function providerId(event: HttpSmsEvent): string | null {
  * CallSid claim (missed calls) and the unique externalId (texts).
  */
 export async function handleHttpSmsWebhook(params: { raw: string; authorization: string | null; eventTypeHeader: string | null; now?: Date }): Promise<AndroidWebhookOutcome> {
+  const result = await processHttpSmsWebhook(params);
+  // Remembered for the setup check: "nothing ever arrived" and "arrived, but the signing key is wrong" need different fixes.
+  if (result.tenantId) await rememberWebhook("httpsms", result.tenantId, result.outcome, params.now);
+  return { status: result.status, outcome: result.outcome };
+}
+
+async function processHttpSmsWebhook(params: { raw: string; authorization: string | null; eventTypeHeader: string | null; now?: Date }): Promise<AndroidWebhookOutcome & { tenantId?: string }> {
   const now = params.now ?? new Date();
   const event = safeJsonParse<HttpSmsEvent | null>(params.raw, null);
   if (!event || typeof event !== "object") return { status: 400, outcome: "invalid_json" };
@@ -49,10 +59,10 @@ export async function handleHttpSmsWebhook(params: { raw: string; authorization:
 
   const key = tenant?.httpsmsWebhookKey || env.httpsmsWebhookSigningKey;
   if (key) {
-    if (!verifyHttpSmsJwt(params.authorization, key, now.getTime())) return { status: 403, outcome: "invalid_signature" };
+    if (!verifyHttpSmsJwt(params.authorization, key, now.getTime())) return { status: 403, outcome: "invalid_signature", tenantId: tenant?.id };
   } else if (process.env.NODE_ENV === "production") {
     console.error("[httpsms] no webhook signing key for this phone; rejecting");
-    return { status: 403, outcome: "no_signing_key" };
+    return { status: 403, outcome: "no_signing_key", tenantId: tenant?.id };
   }
   if (!tenant) {
     console.warn(`[httpsms] no client uses phone ${data.owner ?? "(none)"}; ignored ${type}`);
@@ -61,28 +71,29 @@ export async function handleHttpSmsWebhook(params: { raw: string; authorization:
   if (!tenant.active) return { status: 200, outcome: "tenant_inactive" };
   if (tenant.smsProvider !== "android") return { status: 200, outcome: "tenant_not_android" };
 
+  const tenantId = tenant.id;
   try {
     switch (type) {
       case "message.phone.received":
-        return await onReceived(tenant, event, now);
+        return { ...(await onReceived(tenant, event, now)), tenantId };
       case "message.call.missed":
-        return await onMissedCall(tenant, event, now);
+        return { ...(await onMissedCall(tenant, event, now)), tenantId };
       case "message.send.failed":
       case "message.send.expired":
-        return await onSendFailed(event, type);
+        return { ...(await onSendFailed(event, type)), tenantId };
       case "phone.heartbeat.offline":
       case "phone.heartbeat.online":
-        return await onHeartbeat(tenant, type === "phone.heartbeat.online" ? "online" : "offline", now);
+        return { ...(await onHeartbeat(tenant, type === "phone.heartbeat.online" ? "online" : "offline", now)), tenantId };
       case "message.phone.sent":
       case "message.phone.delivered":
         // Our row was already marked "sent" when httpSMS accepted it; nothing else to record.
-        return { status: 200, outcome: "ack" };
+        return { status: 200, outcome: "ack", tenantId };
       default:
         return { status: 200, outcome: `ignored_${type || "unknown"}` };
     }
   } catch (err) {
     console.error(`[httpsms] ${type} handler error for ${tenant.slug}`, errorMessage(err));
-    return { status: 200, outcome: "handler_error" };
+    return { status: 200, outcome: "handler_error", tenantId };
   }
 }
 
@@ -94,6 +105,7 @@ async function onReceived(tenant: TenantWithData, event: HttpSmsEvent, now: Date
     body: event.data?.content ?? "",
     messageSid: id ? `${HTTPSMS_EXTERNAL_PREFIX}${id}` : null,
     now,
+    defer: (task) => runInBackground("httpsms reply", task),
   });
   return { status: 200, outcome: `sms_${result.kind}` };
 }
@@ -128,10 +140,7 @@ async function onSendFailed(event: HttpSmsEvent, type: string): Promise<AndroidW
   const msg = await prisma.message.findUnique({ where: { externalId } });
   if (!msg) return { status: 200, outcome: "failed_unknown_message" };
   const why = event.data?.failure_reason ?? event.data?.error_message ?? event.data?.reason ?? (type === "message.send.expired" ? "phone did not send it in time (offline?)" : "phone could not send it");
-  await prisma.message.update({ where: { id: msg.id }, data: { status: "failed", error: `httpSMS: ${why}`.slice(0, 500) } });
-  // A missed-call text that never left the phone must not count as "texted back" (and must not start the cooldown).
-  const callSid = safeJsonParse<{ callSid?: string }>(msg.meta, {}).callSid;
-  if (callSid) await prisma.callEvent.updateMany({ where: { callSid }, data: { textSent: false, skipped: "send_failed" } });
+  await markMessageUndelivered(msg.id, `httpSMS: ${why}`);
   return { status: 200, outcome: "marked_failed" };
 }
 

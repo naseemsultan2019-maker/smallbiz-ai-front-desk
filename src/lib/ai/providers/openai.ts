@@ -34,7 +34,7 @@ export class OpenAIProvider implements AiProvider {
   private model: string;
 
   constructor(apiKey: string, model: string = env.openaiModel) {
-    this.client = new OpenAI({ apiKey, timeout: env.aiTimeoutMs, maxRetries: 1 });
+    this.client = new OpenAI({ apiKey, baseURL: env.openaiBaseUrl, timeout: env.aiTimeoutMs, maxRetries: 1 });
     this.model = model;
   }
 

@@ -60,6 +60,15 @@ export interface SendResult {
   error?: string;
 }
 
+/**
+ * Twilio accepts a text first and only finds out later that a carrier refused it (e.g. 30034, unregistered US number),
+ * so every send asks for a status callback. `query` says which record it belongs to: "message=<id>" or "alert=<id>&channel=sms".
+ * Twilio rejects non-public callback URLs, so none is sent from a local http:// install.
+ */
+export function twilioStatusCallback(query: string): string | undefined {
+  return env.publicBaseUrl.startsWith("https://") ? `${env.publicBaseUrl}/api/webhooks/twilio/message-status?${query}` : undefined;
+}
+
 /** Sends an SMS or WhatsApp message through the Twilio REST API. */
 export async function sendTwilioMessage(
   creds: TwilioCredentials,
@@ -78,7 +87,7 @@ export async function sendTwilioMessage(
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: form,
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(10000),
     });
     const json = (await res.json().catch(() => ({}))) as { sid?: string; message?: string; code?: number };
     if (!res.ok) return { ok: false, error: `Twilio ${res.status}${json.code ? ` (${json.code})` : ""}: ${json.message ?? "request failed"}` };

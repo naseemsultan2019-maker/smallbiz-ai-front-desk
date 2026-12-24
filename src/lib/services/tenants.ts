@@ -85,6 +85,7 @@ export const tenantInput = z
     monthlyFee: z.coerce.number().min(0).max(100_000).default(250),
     cooldownMinutes: z.coerce.number().int().min(0).max(10_080).default(60),
     followUpHours: z.coerce.number().int().min(1).max(168).default(4),
+    autoResumeHours: z.coerce.number().int().min(0).max(720).default(24),
     dataRetentionDays: z.coerce.number().int().min(0).max(3650).default(365),
     missedCallEnabled: z.boolean().default(true),
     smsAiEnabled: z.boolean().default(true),

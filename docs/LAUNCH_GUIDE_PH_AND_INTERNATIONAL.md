@@ -1,6 +1,6 @@
 # Launch Guide: Philippines + International (US / UK / AU / EU)
 
-Last updated 7 Dec 2026. This guide takes you from "the code is on GitHub" to "first paying client in each market". It sits on top of `DEPLOYMENT_AND_ONBOARDING.md`, which still has the detailed Twilio, Meta and hosting screens.
+Last updated 7 Dec 2026. This guide takes you from "the code is on GitHub" to "first paying client in each market". **Starting with no budget? Follow [ZERO_COST_LAUNCH.md](./ZERO_COST_LAUNCH.md) first**, and come back here when a client pays. It sits on top of `DEPLOYMENT_AND_ONBOARDING.md`, which still has the detailed Twilio, Meta and hosting screens.
 
 <edge_case_audit>
 

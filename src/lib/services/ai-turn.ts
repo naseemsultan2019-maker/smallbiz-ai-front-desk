@@ -22,8 +22,8 @@ export interface AlertSummary {
 }
 
 export interface AiTurnResult {
-  /** proceed = AI answered; fixed = safe canned reply (injection); silent = intentionally no reply; paused = safety stop */
-  outcome: "ai" | "fixed" | "silent" | "paused";
+  /** superseded = the customer wrote again while the AI was thinking, so the newer turn answers both; ai = AI answered; fixed = safe canned reply (injection); silent = intentionally no reply; paused = safety stop */
+  outcome: "ai" | "fixed" | "silent" | "paused" | "superseded";
   reason?: string;
   reply: AiReply | null;
   provider: string | null;
@@ -35,7 +35,7 @@ export interface AiTurnResult {
 
 /**
  * One conversational turn shared by SMS, Messenger, Instagram and the /demo simulator.
- * The inbound message must already be recorded.
+ * The inbound message must already be recorded. Webhooks go through reply-queue.ts, which merges bursts first.
  *
  *  1. Abuse/loop/rate-limit/injection screening (no AI call when it fails)
  *  2. Structured AI reply (provider -> fallback) with output guardrails
@@ -47,7 +47,14 @@ export async function runAiTurn(params: {
   tenant: TenantWithData;
   conversation: Conversation;
   contact: Contact;
+  /** Everything the customer said since the last reply (a burst is joined with newlines). */
   inboundText: string;
+  /** The newest single message, for repeat/loop detection. Defaults to inboundText. */
+  latestText?: string;
+  /** Ids of the messages in inboundText, so they aren't repeated in the transcript. */
+  inboundIds?: string[];
+  /** Checked right before sending: false = a newer message has taken over and this draft must not go out. */
+  isCurrent?: () => Promise<boolean>;
   now?: Date;
 }): Promise<AiTurnResult> {
   const { tenant, conversation } = params;
@@ -57,6 +64,7 @@ export async function runAiTurn(params: {
   const verdict = await evaluateInbound({
     conversationId: conversation.id,
     text: params.inboundText,
+    latestText: params.latestText,
     businessName: tenant.name,
     link: tenant.orderLink ?? tenant.bookingLink,
     now,
@@ -95,9 +103,9 @@ export async function runAiTurn(params: {
     return { ...base, outcome: "paused", reason: verdict.reason, outbound, handoff };
   }
 
-  const history = await loadHistory(conversation.id, 20);
+  const history = await loadHistory(conversation.id, 20, params.inboundIds);
   const last = history[history.length - 1];
-  if (last && last.role === "customer" && last.text === params.inboundText) history.pop();
+  if (!params.inboundIds && last && last.role === "customer" && last.text === params.inboundText) history.pop();
 
   const generated = await generateAiReply({
     tenant: buildTenantContext(tenant, now),
@@ -109,6 +117,7 @@ export async function runAiTurn(params: {
     source: conversation.source as "missed_call" | "inbound" | "comment",
   });
   const reply = generated.reply;
+  if (params.isCurrent && !(await params.isCurrent())) return { ...base, outcome: "superseded", reason: "newer_message" };
   const contact = await mergeContactDetails(params.contact, reply.extracted_customer_details);
 
   const sent = await sendOutbound({

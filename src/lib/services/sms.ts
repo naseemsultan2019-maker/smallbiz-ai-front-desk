@@ -12,7 +12,8 @@ import {
 import { formatPhone, normalizePhone } from "../phone";
 import { countryProfile } from "../regions";
 import { isWithinBusinessHours } from "../time";
-import { runAiTurn, type AiTurnResult } from "./ai-turn";
+import type { AiTurnResult } from "./ai-turn";
+import { maybeAutoResume, queueReply, type Defer } from "./reply-queue";
 import { getOrCreateContact, getOrCreateConversation, recordInbound, sendOutbound, type TenantWithData } from "./conversation";
 
 /** Placeholder caller IDs Twilio uses for withheld/anonymous/restricted callers. Never text these. */
@@ -41,6 +42,11 @@ export function renderTemplate(template: string, tenant: TemplateTenant, contact
   // A placeholder with no value removes its whole phrase ("Chat with us on Messenger: {messenger}") instead of leaving it dangling.
   const dropPhrase = (text: string, key: string) => text.replace(new RegExp(`[^.!?\\n]*\\{${key}\\}[^.!?\\n]*[.!?]?`, "g"), "");
   let out = template;
+  if (!link) {
+    // Drop "You can also book here: {link}" back to the previous comma or sentence, unless that is the whole text.
+    const without = out.replace(/[^,.!?\n]*\{link\}[^.!?\n]*[.!?]?/g, "").replace(/,\s*$/, ".");
+    if (/\p{L}/u.test(without)) out = without;
+  }
   if (!messenger) out = dropPhrase(out, "messenger");
   if (!privacy) out = dropPhrase(out, "privacy");
   return out
@@ -206,6 +212,7 @@ export type InboundSmsResult =
   | { kind: "opted_out" }
   | { kind: "ai_disabled"; conversation: Conversation }
   | { kind: "paused"; conversation: Conversation }
+  | { kind: "queued"; conversation: Conversation }
   | { kind: "ai"; conversation: Conversation; turn: AiTurnResult };
 
 /** Inbound SMS pipeline: dedupe -> compliance keywords -> opt-out -> pause/disabled checks -> AI turn. */
@@ -217,6 +224,8 @@ export async function handleInboundSms(params: {
   numMedia?: number;
   now?: Date;
   isSandbox?: boolean;
+  /** Webhooks pass this so the AI answers after the HTTP response (httpSMS and Meta give up after 5 seconds). */
+  defer?: Defer;
 }): Promise<InboundSmsResult> {
   const { tenant } = params;
   const now = params.now ?? new Date();
@@ -265,10 +274,12 @@ export async function handleInboundSms(params: {
   }
 
   if (await isOptedOut(tenant.id, from)) return { kind: "opted_out" };
+  await maybeAutoResume(tenant, conversation, now);
   const fresh = await prisma.conversation.findUniqueOrThrow({ where: { id: conversation.id } });
   if (!tenant.smsAiEnabled) return { kind: "ai_disabled", conversation: fresh };
   if (!fresh.aiEnabled) return { kind: "paused", conversation: fresh };
 
-  const turn = await runAiTurn({ tenant, conversation: fresh, contact, inboundText: text, now });
+  const turn = await queueReply({ tenant, conversationId: conversation.id, messageId: recorded.id, now: params.now, defer: params.defer });
+  if (!turn) return { kind: "queued", conversation: fresh };
   return { kind: "ai", conversation: await prisma.conversation.findUniqueOrThrow({ where: { id: conversation.id } }), turn };
 }

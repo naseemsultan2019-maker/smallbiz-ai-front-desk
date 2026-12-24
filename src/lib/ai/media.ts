@@ -54,10 +54,10 @@ export async function transcribeAudio(url: string): Promise<string | null> {
     if (!res.ok) throw new Error(`download failed ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.byteLength > 20 * 1024 * 1024) throw new Error("audio too large");
-    const client = new OpenAI({ apiKey: env.openaiApiKey, timeout: env.aiTimeoutMs, maxRetries: 1 });
+    const client = new OpenAI({ apiKey: env.openaiApiKey, baseURL: env.openaiBaseUrl, timeout: env.aiTimeoutMs, maxRetries: 1 });
     const result = await client.audio.transcriptions.create({
       file: await toFile(buf, "voice-note.mp4"),
-      model: process.env.OPENAI_TRANSCRIBE_MODEL?.trim() || "whisper-1",
+      model: process.env.OPENAI_TRANSCRIBE_MODEL?.trim() || (env.openaiBaseUrl?.includes("groq.com") ? "whisper-large-v3-turbo" : "whisper-1"),
     });
     const text = result.text?.trim();
     return text || null;

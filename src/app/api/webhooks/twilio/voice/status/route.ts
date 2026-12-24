@@ -30,8 +30,9 @@ export async function POST(req: Request) {
 
   try {
     if (MISSED_STATUSES.has(status) && callSid) {
+      let texted = false;
       if (tenant.missedCallEnabled) {
-        await processMissedCall({ tenant, callSid, from: params.From ?? "", to: params.To ?? "", reason: status as MissedReason });
+        texted = (await processMissedCall({ tenant, callSid, from: params.From ?? "", to: params.To ?? "", reason: status as MissedReason })).sent;
       } else {
         await prisma.callEvent.upsert({
           where: { callSid },
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
       }
       return twiml(
         dialStatus
-          ? `<Say>Sorry we missed you at ${escapeXml(tenant.name)}. We've just sent you a text message so we can help right away. Goodbye!</Say><Hangup/>`
+          ? `<Say>Sorry we missed you at ${escapeXml(tenant.name)}. ${texted ? "We've just sent you a text message so we can help right away." : "Please send a text message to this number and we'll help you."} Goodbye!</Say><Hangup/>`
           : "",
       );
     }

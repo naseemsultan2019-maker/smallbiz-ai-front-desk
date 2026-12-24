@@ -34,7 +34,7 @@ Multi-tenant SaaS that answers every lead for small businesses in the US, UK, AU
 ```bash
 npm install
 cp .env.example .env
-npx prisma db push
+npm run db:push
 npm run db:seed
 npm run dev        # http://localhost:3000/demo  and  /admin (password = ADMIN_PASSWORD)
 ```
@@ -46,14 +46,16 @@ No API keys are needed to try it. A deterministic offline responder answers from
 | Command | What it does |
 |---|---|
 | `npm run dev` / `build` / `start` | Next.js |
-| `npm run lint` / `typecheck` / `test` | ESLint, `tsc --noEmit`, Vitest (82 tests on an isolated DB) |
-| `npm run harness` | 30-case AI reliability harness with pass/fail scoring (works offline or with a real model) |
-| `npm run db:seed` | 4 demo clients (US boutique, UK dental clinic, AU home repair, US bakery) with ~6 weeks of activity |
+| `npm run lint` / `typecheck` / `test` | ESLint, `tsc --noEmit`, Vitest (129 tests on an isolated DB) |
+| `npm run test:postgres` | The same tests on Postgres. Needs `TEST_DATABASE_URL` pointing at an empty database with "test" in its name. |
+| `npm run harness` | 34-case AI reliability harness with pass/fail scoring (works offline or with a real model) |
+| `npm run db:seed` | Demo clients (US boutique, UK dental clinic, AU home repair, US bakery, PH salon) with ~6 weeks of activity |
 | `npm run import:brain-packs -- --dir <seed dir>` | Import niche brain packs (10 niches × 7 locales) as clients |
-| `npm run cron:followups` | Run the follow-up job once (VPS cron). Vercel uses `vercel.json` instead. |
+| `npm run cron:followups` | Run the timed jobs once (VPS cron). Or set `SCHEDULER_MINUTES=30` and the server runs them itself. Vercel uses `vercel.json`. |
 
 ## Docs
 
+- **[docs/ZERO_COST_LAUNCH.md](./docs/ZERO_COST_LAUNCH.md):** put it online and run a first pilot for ₱0: accounts, steps, limits, and when paying becomes unavoidable.
 - **[DEPLOYMENT_AND_ONBOARDING.md](./DEPLOYMENT_AND_ONBOARDING.md):** production deploy (Vercel or VPS, Postgres), Twilio and Meta setup, country SMS rules (A2P 10DLC, UK/AU/EU), onboarding a client, demo script, compliance, troubleshooting, and what is and isn't verified live.
 - **[docs/LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md](./docs/LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md):** step-by-step launch for both markets: accounts to create, the Philippine version (client's own Android phone via httpSMS, Semaphore alerts, Messenger first, Data Privacy Act), and pricing in pesos and USD/GBP/AUD/EUR.
 - **[docs/EDGE_CASE_AUDIT.md](./docs/EDGE_CASE_AUDIT.md):** 50 failure modes, race conditions and real-world small-business edge cases, and how each is handled.
@@ -61,7 +63,7 @@ No API keys are needed to try it. A deterministic offline responder answers from
 ## Stack
 
 - Next.js 15 (App Router) with React 19, Tailwind 4 and TypeScript (strict).
-- Prisma: SQLite in dev, Postgres in production.
+- Prisma: SQLite in dev, Postgres in production. `scripts/prisma.mjs` picks the right one from `DATABASE_URL`.
 - AI: Anthropic SDK (structured outputs) or OpenAI. Messaging: Twilio REST, Meta Graph API. Email: Resend.
 - Testing: Vitest.
 

@@ -4,7 +4,7 @@ import { env } from "../env";
 import { errorMessage, safeJsonParse } from "../json";
 import { isOptedOut } from "../compliance";
 import { describeHours, formatLocal, isWithinBusinessHours } from "../time";
-import { resolveTwilioCredentials, sendTwilioMessage, type SendResult } from "../messaging/twilio";
+import { resolveTwilioCredentials, sendTwilioMessage, twilioStatusCallback, type SendResult } from "../messaging/twilio";
 import { sendHttpSms } from "../messaging/httpsms";
 import { countryProfile } from "../regions";
 import { isWithinMetaWindow, sendMetaDm } from "../messaging/meta";
@@ -118,9 +118,10 @@ export async function mergeContactDetails(contact: Contact, details: CustomerDet
   });
 }
 
-export async function loadHistory(conversationId: string, limit = 20): Promise<HistoryTurn[]> {
+/** Transcript for the prompt. `excludeIds` = the customer messages being answered now (they are passed separately). */
+export async function loadHistory(conversationId: string, limit = 20, excludeIds: string[] = []): Promise<HistoryTurn[]> {
   const rows = await prisma.message.findMany({
-    where: { conversationId, status: { notIn: ["blocked"] } },
+    where: { conversationId, status: { notIn: ["blocked"] }, ...(excludeIds.length ? { id: { notIn: excludeIds } } : {}) },
     orderBy: { createdAt: "desc" },
     take: limit,
   });
@@ -244,7 +245,7 @@ export async function sendOutbound(p: OutboundParams): Promise<OutboundResult> {
         const creds = resolveTwilioCredentials(p.tenant);
         if (!creds) result = { ok: false, error: "Twilio credentials not configured" };
         else if (!p.tenant.twilioNumber) result = { ok: false, error: "Tenant has no Twilio number" };
-        else result = await sendTwilioMessage(creds, p.tenant.twilioNumber, p.contact.phone!, p.body);
+        else result = await sendTwilioMessage(creds, p.tenant.twilioNumber, p.contact.phone!, p.body, twilioStatusCallback(`message=${message.id}`));
       }
     } else {
       const recipient = p.conversation.channel === "messenger" ? p.contact.psid : p.contact.igsid;
@@ -257,8 +258,12 @@ export async function sendOutbound(p: OutboundParams): Promise<OutboundResult> {
   }
 
   const status = !result.ok ? "failed" : simulated ? "simulated" : "sent";
-  const update = (externalId: string | null) =>
-    prisma.message.update({ where: { id: message.id }, data: { status, externalId, error: result.ok ? null : (result.error ?? null) } });
+  const update = async (externalId: string | null) => {
+    // Only a still-"pending" row takes the new status: a failure callback can beat this write, and must not be overwritten by "sent".
+    const moved = await prisma.message.updateMany({ where: { id: message.id, status: "pending" }, data: { status, externalId, error: result.ok ? null : (result.error ?? null) } });
+    if (moved.count === 0) await prisma.message.update({ where: { id: message.id }, data: { externalId } });
+    return prisma.message.findUniqueOrThrow({ where: { id: message.id } });
+  };
   try {
     message = await update(result.ok ? (result.externalId ?? null) : null);
   } catch (err) {

@@ -13,12 +13,15 @@ const HUMAN_PATTERNS = [
   /\bcan\s+(someone|somebody|you)\s+call\b/i,
   /\bowner\b/i,
   /\bmanager\b/i,
+  // "tawagan nyo ako", "pwede po bang tumawag kayo", "makausap ang may-ari"
+  /\b(tawagan\s+(nyo|niyo|ninyo|mo)|tumawag\s+(po\s+)?(kayo|sana)|makausap|may-?ari)\b/i,
 ];
 
 const ANGRY_PATTERNS = [
   /\b(ridiculous|unacceptable|terrible|horrible|awful|worst|furious|angry|pissed|scam|rip[\s-]?off|disgusting)\b/i,
   /\b(refund|chargeback|lawyer|sue|report you|bbb|complaint)\b/i,
   /\b(f+u+c+k+|sh[i1]t|wtf|damn|crap)\b/i,
+  /\b(reklamo|nakaka-?inis|pangit\s+ng\s+(serbisyo|service)|manloloko|ibalik\s+(nyo|niyo|ninyo)\s+(ang\s+)?(pera|bayad))\b/i,
   /\bnever\s+(again|coming back|ordering again)\b/i,
 ];
 
@@ -28,6 +31,8 @@ const BUY_PATTERNS = [
   /\b(book|schedule)\s+(me|it|an?\s+appointment)\b/i,
   /\b(deposit|invoice|venmo|zelle|cash\s*app|paypal|send\s+(me\s+)?(the\s+)?(payment|invoice))\b/i,
   /\b(sold|i('|’)?ll\s+take\s+it|take\s+it|want\s+it|add\s+to\s+(my\s+)?order|place\s+an?\s+order)\b/i,
+  // "pa-book po", "book ko na", "kunin ko na", "paano po magbayad"
+  /\b((mag)?pa-?(book|schedule|reserve)|(book|order|reserve|kunin|kukunin|bilhin|bibilhin)\s+ko\s+na|(paano|pano)\s+(po\s+)?(ba\s+)?(mag-?|ang\s+)?bayad)\b/i,
   /\b(come\s+out|send\s+someone)\s+(today|tomorrow|asap|this\s+week)\b/i,
 ];
 

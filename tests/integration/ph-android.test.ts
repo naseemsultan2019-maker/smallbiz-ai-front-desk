@@ -5,6 +5,7 @@ import { signHttpSmsJwt, verifyHttpSmsJwt } from "@/lib/messaging/httpsms";
 import { semaphoreSafeBody, toSemaphoreNumber } from "@/lib/messaging/semaphore";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import { classifyComplianceKeyword } from "@/lib/compliance";
+import { fallbackReply } from "@/lib/ai/providers/fallback";
 import { firstContactFooter, renderTemplate } from "@/lib/services/sms";
 import { smsAlertRail } from "@/lib/services/handoff";
 import { tenantInput } from "@/lib/services/tenants";
@@ -87,6 +88,43 @@ describe("Philippines: phone numbers, keywords, templates", () => {
     expect(renderTemplate("Hi po! Sorry we missed your call. Chat with us on Messenger: {messenger}", t)).toBe("Hi po! Sorry we missed your call.");
     expect(renderTemplate("Hi po! Message us: {messenger}", { ...t, metaPageId: "12345" })).toBe("Hi po! Message us: https://m.me/12345");
     expect(renderTemplate("Hi! Privacy: {privacy}", t)).toBe("Hi!");
+  });
+
+  it("drops the booking phrase cleanly when a client has no link", () => {
+    const t = { name: "Ganda", bookingLink: null, orderLink: null, ownerName: "Joy", metaPageId: null, privacyNoticeUrl: null };
+    expect(renderTemplate("Hi! This is {business}. How can we help? You can also book here: {link}", t)).toBe("Hi! This is Ganda. How can we help?");
+    expect(renderTemplate("Sorry we missed your call, book here: {link}", t)).toBe("Sorry we missed your call.");
+    expect(renderTemplate("Order here: {link}. Thanks!", t)).toBe("Thanks!");
+    expect(renderTemplate("How can we help? Book here: {link}", { ...t, bookingLink: "https://b.example" })).toBe("How can we help? Book here: https://b.example");
+  });
+
+  it("the free built-in responder understands Taglish bookings and hands them to the owner", () => {
+    const ask = (latestMessage: string, history: Array<{ role: "customer" | "assistant"; text: string }> = []) =>
+      fallbackReply({
+        tenant: { name: "Ganda", niche: "salon", ownerName: "Joy", timezone: "Asia/Manila", hoursDescription: "Mon-Sun: 10:00-19:00", isOpenNow: true, localTime: "Monday, 10:30 AM", address: null, website: null, bookingLink: null, orderLink: null, brandTone: "friendly", customPrompt: "", catalog: [{ name: "Gel Manicure", price: "₱450", description: "", category: "Nails", available: true }], faqs: [] },
+        channel: "sms",
+        history,
+        latestMessage,
+        knownDetails: {},
+        contactLabel: "Customer",
+        source: "inbound",
+      });
+    const booked = ask("Sige book ko na po gel manicure bukas 3pm. Ako si Sarah.");
+    expect(booked.trigger_human_handoff).toBe(true);
+    expect(booked.handoff_summary).toHaveLength(3);
+    expect(booked.reply_text).toContain("bukas 3pm");
+    expect(booked.reply_text).toContain("Joy will confirm");
+    expect(booked.extracted_customer_details.name).toBe("Sarah");
+
+    const history = [
+      { role: "customer" as const, text: "book po ng gel manicure" },
+      { role: "assistant" as const, text: "I'd love to get you scheduled. What day and time work best?" },
+    ];
+    expect(ask("Saturday 3pm", history)).toMatchObject({ intent: "booking", trigger_human_handoff: true });
+    expect(ask("sa Sabado po 3pm", history)).toMatchObject({ intent: "booking", trigger_human_handoff: true });
+    // "bukas" also means "open": a question about hours is not a booking.
+    expect(ask("bukas po ba kayo?")).toMatchObject({ intent: "hours", trigger_human_handoff: false });
+    expect(ask("tawagan nyo po ako").trigger_human_handoff).toBe(true);
   });
 
   it("adds an opt-out + privacy footer by default in PH only", () => {
@@ -185,7 +223,7 @@ describe("Philippines: Android phone (httpSMS) missed-call text-back and 2-way A
     // Customer replies in Taglish (written the local way) -> grounded peso answer from the same SIM, no footer again.
     fetchStub.reset();
     const r2 = await httpsmsPost(event("message.phone.received", { contact: caller, owner: tenant.androidPhoneNumber, content: "magkano po gel manicure?", message_id: uid("in-") }));
-    expect(((await r2.json()) as { outcome: string }).outcome).toBe("sms_ai");
+    expect(((await r2.json()) as { outcome: string }).outcome).toBe("sms_queued");
     const reply = fetchStub.httpsms();
     expect(reply).toHaveLength(1);
     expect(reply[0]!.json!.to).toBe(callerE164);

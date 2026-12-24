@@ -38,7 +38,12 @@ export async function POST(req: Request) {
       create: { tenantId: tenant.id, callSid, fromPhone: normalizePhone(from, tenant.country) ?? from, toPhone: params.To ?? "", status: "ringing" },
       update: {},
     });
-    const route = routeIncomingCall(tenant);
+    // With conditional forwarding the caller has ALREADY rung the owner's line. Dialling that same line again would
+    // forward straight back here and loop, so go to the text-back.
+    const forwardedFrom = normalizePhone(params.ForwardedFrom, tenant.country);
+    const alreadyRang = forwardedFrom !== null && forwardedFrom === normalizePhone(tenant.forwardingNumber, tenant.country);
+    const planned = routeIncomingCall(tenant);
+    const route = planned.action === "dial" && alreadyRang ? ({ action: "textback", reason: "no-answer" } as const) : planned;
     const name = escapeXml(tenant.name);
     if (route.action === "dial") {
       const action = escapeXml(`${env.publicBaseUrl}/api/webhooks/twilio/voice/status`);
@@ -46,13 +51,12 @@ export async function POST(req: Request) {
         `<Dial timeout="${tenant.ringTimeoutSeconds}" action="${action}" method="POST" answerOnBridge="true"><Number>${escapeXml(route.number)}</Number></Dial>`,
       );
     }
-    if (tenant.missedCallEnabled) {
-      await processMissedCall({ tenant, callSid, from, to: params.To ?? "", reason: route.reason });
-    }
-    const msg =
-      route.reason === "after-hours"
-        ? `Thanks for calling ${name}. We're closed right now, but we've just sent you a text message so we can help you right away. Goodbye!`
-        : `Thanks for calling ${name}. We can't pick up right now, but we've just sent you a text message so we can help you right away. Goodbye!`;
+    const texted = tenant.missedCallEnabled && (await processMissedCall({ tenant, callSid, from, to: params.To ?? "", reason: route.reason })).sent;
+    const opening = route.reason === "after-hours" ? "We're closed right now" : "We can't pick up right now";
+    // Only promise a text that was really sent (hidden numbers, opt-outs and repeat callers don't get one).
+    const msg = texted
+      ? `Thanks for calling ${name}. ${opening}, but we've just sent you a text message so we can help you right away. Goodbye!`
+      : `Thanks for calling ${name}. ${opening}. Please send a text message to this number and we'll help you. Goodbye!`;
     return twiml(`<Say>${msg}</Say><Hangup/>`);
   } catch (err) {
     console.error("[voice] handler error", errorMessage(err));

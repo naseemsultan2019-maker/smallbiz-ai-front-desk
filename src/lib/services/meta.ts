@@ -5,7 +5,9 @@ import { errorMessage, safeJsonParse } from "../json";
 import { generateAiReply } from "../ai";
 import { describeImage, transcribeAudio } from "../ai/media";
 import { replyToComment, sendPrivateReply } from "../messaging/meta";
-import { runAiTurn, type AiTurnResult } from "./ai-turn";
+import { runInBackground } from "../background";
+import type { AiTurnResult } from "./ai-turn";
+import { maybeAutoResume, queueReply, type Defer } from "./reply-queue";
 import {
   buildTenantContext,
   getOrCreateContact,
@@ -70,6 +72,8 @@ export type MetaEventResult =
   | { type: "recorded_only"; reason: string; conversationId: string }
   | { type: "sticker_ack"; conversationId: string; replied: boolean }
   | { type: "ai"; conversationId: string; turn: AiTurnResult }
+  | { type: "queued"; conversationId: string }
+  | { type: "comment_queued"; commentId: string; matched: string }
   | { type: "comment"; commentId: string; matched: string | null; publicReply: string | null; dmSent: boolean; dmText: string | null; error?: string };
 
 /** Facebook "like" (thumbs-up) sticker ids. */
@@ -175,7 +179,7 @@ export async function handleMessagingEvent(
   object: string,
   entryId: string,
   ev: MetaMessagingEvent,
-  opts: { now?: Date; isSandbox?: boolean } = {},
+  opts: { now?: Date; isSandbox?: boolean; defer?: Defer } = {},
 ): Promise<MetaEventResult> {
   const now = opts.now ?? (ev.timestamp ? new Date(ev.timestamp) : new Date());
   const channel: "messenger" | "instagram" = object === "instagram" ? "instagram" : "messenger";
@@ -222,6 +226,7 @@ export async function handleMessagingEvent(
   });
   if (!recorded) return { type: "ignored", reason: "duplicate" };
 
+  await maybeAutoResume(tenant, conversation, now);
   const enabled = channel === "messenger" ? tenant.messengerEnabled : tenant.instagramEnabled;
   const fresh = await prisma.conversation.findUniqueOrThrow({ where: { id: conversation.id } });
   if (!enabled) return { type: "recorded_only", reason: "channel_disabled", conversationId: conversation.id };
@@ -231,24 +236,27 @@ export async function handleMessagingEvent(
     return { type: "sticker_ack", conversationId: conversation.id, replied: await sendStickerAck(tenant, fresh, contact, now) };
   }
 
-  let inboundText = display;
-  let voiceUntranscribed = false;
-  if (media.kind === "photo" && media.url) {
-    const description = await describeImage(media.url, buildTenantContext(tenant, now));
-    if (description) inboundText = `[photo — what it shows: ${description}] ${rawText}`.trim();
-  } else if (media.kind === "voice" && media.url) {
-    const transcript = await transcribeAudio(media.url);
-    if (transcript) inboundText = `[voice message transcript] ${transcript}`;
-    else voiceUntranscribed = true;
-  } else if (media.kind === "voice") {
-    voiceUntranscribed = true;
-  } else if (media.kind === "story_mention" && !rawText) {
+  if (media.kind === "story_mention" && !rawText) {
     const sent = await sendOutbound({ tenant, conversation: fresh, contact, body: `Thank you so much for the shoutout! 💛 Let us know if there's anything we can help you with.`, sender: "ai", now, meta: { kind: "story_mention_ack" } });
     return { type: "recorded_only", reason: sent.delivered ? "story_mention_thanked" : "story_mention", conversationId: conversation.id };
   }
 
-  const turn = await runAiTurn({ tenant, conversation: fresh, contact, inboundText, now });
-  if (voiceUntranscribed && turn.outcome === "ai" && !turn.handoff && !turn.questionAlert) {
+  // Photo descriptions and voice transcripts take seconds, so they run with the reply, after the webhook is answered.
+  let voiceUntranscribed = false;
+  const enrich = async (): Promise<string | null> => {
+    if (media.kind === "photo" && media.url) {
+      const description = await describeImage(media.url, buildTenantContext(tenant, now));
+      return description ? `[photo — what it shows: ${description}] ${rawText}`.trim() : null;
+    }
+    if (media.kind === "voice") {
+      const transcript = media.url ? await transcribeAudio(media.url) : null;
+      if (transcript) return `[voice message transcript] ${transcript}`;
+      voiceUntranscribed = true;
+    }
+    return null;
+  };
+  const afterTurn = async (turn: AiTurnResult): Promise<void> => {
+    if (!voiceUntranscribed || turn.handoff || turn.questionAlert || (turn.outcome !== "ai" && turn.outcome !== "superseded")) return;
     turn.questionAlert = await dispatchOwnerAlert({
       tenant,
       conversation: await prisma.conversation.findUniqueOrThrow({ where: { id: conversation.id } }),
@@ -260,10 +268,11 @@ export async function handleMessagingEvent(
         media.url ? `Audio: ${media.url}` : "Open the inbox to play it",
         "AI asked them to type their question; reply personally if urgent",
       ],
-      now: new Date(now.getTime() + 2),
+      now: new Date((opts.now ?? new Date()).getTime() + 2),
     });
-  }
-  return { type: "ai", conversationId: conversation.id, turn };
+  };
+  const turn = await queueReply({ tenant, conversationId: conversation.id, messageId: recorded.id, now: opts.now, defer: opts.defer, enrich, afterTurn });
+  return turn ? { type: "ai", conversationId: conversation.id, turn } : { type: "queued", conversationId: conversation.id };
 }
 
 export function matchCommentKeyword(text: string, keywordsCsv: string): string | null {
@@ -299,7 +308,7 @@ export async function handleComment(
   tenant: TenantWithData,
   platform: "facebook" | "instagram",
   c: { commentId: string; postId: string | null; fromId: string; fromName: string | null; text: string },
-  opts: { now?: Date; simulate?: boolean } = {},
+  opts: { now?: Date; simulate?: boolean; defer?: Defer } = {},
 ): Promise<MetaEventResult> {
   const now = opts.now ?? new Date();
   if (c.fromId === tenant.metaPageId || c.fromId === tenant.instagramAccountId) return { type: "ignored", reason: "own_comment" };
@@ -327,7 +336,23 @@ export async function handleComment(
     throw err;
   }
   if (!matched) return { type: "comment", commentId: c.commentId, matched: null, publicReply: null, dmSent: false, dmText: null };
+  if (!opts.defer) return answerComment(tenant, platform, c, eventId, matched, now, opts.simulate ?? false);
+  // Answering a comment is one AI call plus two Graph calls: too slow for Meta's 5-second webhook limit.
+  await opts.defer(async () => {
+    await answerComment(tenant, platform, c, eventId, matched, now, opts.simulate ?? false);
+  });
+  return { type: "comment_queued", commentId: c.commentId, matched };
+}
 
+async function answerComment(
+  tenant: TenantWithData,
+  platform: "facebook" | "instagram",
+  c: { commentId: string; fromName: string | null; text: string },
+  eventId: string,
+  matched: string,
+  now: Date,
+  forceSimulate: boolean,
+): Promise<MetaEventResult> {
   const publicReply = await pickCommentReply(tenant, c.fromName);
   const generated = await generateAiReply({
     tenant: buildTenantContext(tenant, now),
@@ -341,7 +366,7 @@ export async function handleComment(
   const greeting = c.fromName ? `Hi ${c.fromName.split(" ")[0]}! ` : "Hi! ";
   const dmText = `${greeting}Thanks for your comment on our post 😊 ${generated.reply.reply_text}`.slice(0, 900);
 
-  const simulate = opts.simulate || isSimulated(tenant, { isSandbox: false });
+  const simulate = forceSimulate || isSimulated(tenant, { isSandbox: false });
   const errors: string[] = [];
   let dmSent = false;
   if (simulate) {
@@ -380,7 +405,7 @@ export async function handleMetaWebhook(payload: MetaWebhookPayload, opts: { now
     }
     for (const ev of [...(entry.messaging ?? []), ...(entry.standby ?? [])]) {
       try {
-        results.push(await handleMessagingEvent(tenant, payload.object, entry.id, ev, { now: opts.now }));
+        results.push(await handleMessagingEvent(tenant, payload.object, entry.id, ev, { now: opts.now, defer: (task) => runInBackground("meta reply", task) }));
       } catch (err) {
         console.error("[meta] messaging event failed", errorMessage(err));
         results.push({ type: "ignored", reason: `error:${errorMessage(err)}` });
@@ -391,7 +416,7 @@ export async function handleMetaWebhook(payload: MetaWebhookPayload, opts: { now
         const v = change.value;
         if (payload.object === "page" && change.field === "feed" && v.item === "comment" && v.verb === "add" && v.comment_id && v.from) {
           results.push(
-            await handleComment(tenant, "facebook", { commentId: v.comment_id, postId: v.post_id ?? null, fromId: v.from.id, fromName: v.from.name ?? null, text: v.message ?? "" }, { now: opts.now }),
+            await handleComment(tenant, "facebook", { commentId: v.comment_id, postId: v.post_id ?? null, fromId: v.from.id, fromName: v.from.name ?? null, text: v.message ?? "" }, { now: opts.now, defer: (task) => runInBackground("meta comment", task) }),
           );
         } else if (payload.object === "instagram" && change.field === "comments" && v.id && v.from) {
           results.push(
@@ -399,7 +424,7 @@ export async function handleMetaWebhook(payload: MetaWebhookPayload, opts: { now
               tenant,
               "instagram",
               { commentId: v.id, postId: v.media?.id ?? null, fromId: v.from.id, fromName: v.from.username ?? v.from.name ?? null, text: v.text ?? "" },
-              { now: opts.now },
+              { now: opts.now, defer: (task) => runInBackground("meta comment", task) },
             ),
           );
         } else {

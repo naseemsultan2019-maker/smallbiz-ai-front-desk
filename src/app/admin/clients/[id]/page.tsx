@@ -9,6 +9,7 @@ import { getRoiStats, monthRange } from "@/lib/services/roi";
 import { describeHours, isWithinBusinessHours } from "@/lib/time";
 import { formatPhone } from "@/lib/phone";
 import { Badge, Card, Stat } from "@/components/ui";
+import { SetupCheck } from "@/components/setup-check";
 import { ValueReport } from "./value-report";
 
 export const dynamic = "force-dynamic";
@@ -99,14 +100,17 @@ export default async function ClientOverview({ params, searchParams }: { params:
         </Card>
       </div>
 
+      {!tenant.isDemo && <SetupCheck tenantId={tenant.id} defaultPhone={tenant.ownerPhone ?? ""} />}
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Setup: webhook URLs">
           <dl className="space-y-3 text-sm">
             {[
+              ["httpSMS (Android phone) · Webhook", `${base}/api/webhooks/httpsms`],
               ["Twilio · A call comes in (POST)", `${base}/api/webhooks/twilio/voice`],
               ["Twilio · A message comes in (POST)", `${base}/api/webhooks/twilio/sms`],
               ["Meta · Callback URL (Messenger + Instagram)", `${base}/api/webhooks/meta`],
-              ["Cron · follow-ups (every 15 min)", `${base}/api/cron/followups`],
+              ["Cron · follow-ups (only without SCHEDULER_MINUTES)", `${base}/api/cron/followups`],
             ].map(([label, url]) => (
               <div key={label}>
                 <dt className="text-xs font-medium text-slate-500">{label}</dt>
@@ -117,10 +121,19 @@ export default async function ClientOverview({ params, searchParams }: { params:
         </Card>
         <Card title="Configuration snapshot">
           <dl className="grid grid-cols-[150px_1fr] gap-y-1.5 text-sm">
-            <dt className="text-slate-500">Twilio number</dt>
-            <dd>{tenant.twilioNumber ? formatPhone(tenant.twilioNumber) : <span className="text-amber-600">not set</span>}</dd>
-            <dt className="text-slate-500">Forwards calls to</dt>
-            <dd>{tenant.forwardingNumber ? formatPhone(tenant.forwardingNumber) : "— (straight to text-back)"}</dd>
+            {tenant.smsProvider === "android" ? (
+              <>
+                <dt className="text-slate-500">Shop phone (Android)</dt>
+                <dd>{tenant.androidPhoneNumber ? formatPhone(tenant.androidPhoneNumber) : <span className="text-amber-600">not set</span>}</dd>
+              </>
+            ) : (
+              <>
+                <dt className="text-slate-500">Twilio number</dt>
+                <dd>{tenant.twilioNumber ? formatPhone(tenant.twilioNumber) : <span className="text-amber-600">not set</span>}</dd>
+                <dt className="text-slate-500">Forwards calls to</dt>
+                <dd>{tenant.forwardingNumber ? formatPhone(tenant.forwardingNumber) : "— (straight to text-back)"}</dd>
+              </>
+            )}
             <dt className="text-slate-500">Meta Page / IG</dt>
             <dd>
               {tenant.metaPageId ?? "—"} / {tenant.instagramAccountId ?? "—"}

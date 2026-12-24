@@ -2,7 +2,8 @@
  * Seeds 4 realistic demo businesses (Boutique US, Dental/Beauty Clinic UK, Home Repair AU, Bakery US)
  * plus ~6 weeks of realistic activity so the dashboard, ROI counters and value reports have data.
  *
- * Run: npm run db:seed   (idempotent: re-running replaces the seeded tenants)
+ * Run: npm run db:seed                  (re-running replaces the seeded demo businesses)
+ *      npx tsx prisma/seed.ts --if-empty  (used by render.yaml: does nothing once any demo business exists)
  */
 import { PrismaClient } from "@prisma/client";
 import { PRESET_LIST } from "../src/lib/demo/presets";
@@ -141,6 +142,10 @@ async function seedActivity(tenantId: string, key: string, countryDial: string, 
 }
 
 async function main() {
+  if (process.argv.includes("--if-empty") && (await prisma.tenant.count({ where: { isDemo: true } })) > 0) {
+    console.log("Demo businesses already exist, nothing to seed");
+    return;
+  }
   const dial: Record<string, string> = { US: "1", GB: "44", AU: "61", PH: "63" };
   let seed = 7;
   for (const preset of PRESET_LIST) {

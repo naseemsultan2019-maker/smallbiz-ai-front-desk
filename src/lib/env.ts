@@ -17,7 +17,8 @@ export type AiProviderName = "anthropic" | "openai" | "fallback";
 
 export const env = {
   get publicBaseUrl(): string {
-    return (read("PUBLIC_BASE_URL") ?? "http://localhost:3000").replace(/\/+$/, "");
+    // Render sets RENDER_EXTERNAL_URL itself, so a first deploy works before PUBLIC_BASE_URL is filled in.
+    return (read("PUBLIC_BASE_URL") ?? read("RENDER_EXTERNAL_URL") ?? "http://localhost:3000").replace(/\/+$/, "");
   },
   get aiProvider(): AiProviderName {
     const explicit = read("AI_PROVIDER")?.toLowerCase();
@@ -43,6 +44,26 @@ export const env = {
   },
   get openaiApiKey() {
     return read("OPENAI_API_KEY");
+  },
+  /**
+   * Any OpenAI-compatible service, e.g. Groq's free plan: OPENAI_BASE_URL="https://api.groq.com/openai/v1",
+   * OPENAI_API_KEY = the Groq key, OPENAI_MODEL="openai/gpt-oss-120b".
+   */
+  get openaiBaseUrl() {
+    return read("OPENAI_BASE_URL");
+  },
+  /** How long to wait for a customer to finish a burst of messages ("hi" / "magkano" / "rebond po") before answering once. */
+  get replyDebounceMs() {
+    const n = Number(read("REPLY_DEBOUNCE_MS") ?? "4000");
+    return Number.isFinite(n) && n >= 0 ? Math.min(n, 20_000) : 4000;
+  },
+  /**
+   * Built-in scheduler for hosts that run one long-lived server (Render, a VPS). Minutes between runs; 0 = off.
+   * Keep it at 30 on Neon's free plan: every run wakes the database, and its free compute hours are limited.
+   */
+  get schedulerMinutes() {
+    const n = Number(read("SCHEDULER_MINUTES") ?? "0");
+    return Number.isFinite(n) && n > 0 ? Math.max(1, n) : 0;
   },
   get openaiModel() {
     return read("OPENAI_MODEL") ?? "gpt-5-mini";

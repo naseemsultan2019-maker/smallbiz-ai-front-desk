@@ -3,6 +3,8 @@ import { handleHttpSmsWebhook } from "@/lib/services/android";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Room for the AI reply that runs after the response on serverless hosts. */
+export const maxDuration = 60;
 
 /**
  * httpSMS webhook (Android phone gateway): missed calls, incoming texts, send failures and phone heartbeats.

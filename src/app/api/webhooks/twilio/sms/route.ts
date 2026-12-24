@@ -1,10 +1,13 @@
 import { errorMessage } from "@/lib/json";
+import { runInBackground } from "@/lib/background";
 import { twiml } from "@/lib/messaging/twilio";
 import { handleInboundSms } from "@/lib/services/sms";
 import { parseTwilioRequest } from "@/lib/webhooks/twilio-request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Room for the AI reply that runs after the response on serverless hosts. */
+export const maxDuration = 60;
 
 /**
  * Inbound SMS webhook ("A message comes in"). Replies are sent through the REST API
@@ -33,6 +36,7 @@ export async function POST(req: Request) {
       body: params.Body ?? "",
       messageSid: params.MessageSid ?? params.SmsSid ?? null,
       numMedia: Number(params.NumMedia ?? "0") || 0,
+      defer: (task) => runInBackground("twilio reply", task),
     });
   } catch (err) {
     console.error(`[sms] handler error for tenant ${tenant.slug}`, errorMessage(err));
