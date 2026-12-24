@@ -80,3 +80,25 @@ This is the list of failure modes, race conditions and real-world small-business
 ## Philippines mode (added Dec 2026)
 
 The 17 Philippine-specific failure modes (duplicate/late httpSMS events, carrier short codes and alphanumeric senders, family numbers on a shared phone, Filipino opt-out words, first-text DPA footer, failed sends, phone offline alerts, owner alerts that must not text the shop phone, forged webhooks, paused clients, PH number formats, Semaphore's "TEST" quirk, missing Messenger/privacy links, peso price guardrail, Taglish) and the process-only risks (manual replies from the phone, carrier anti-spam, battery savers, dual SIM) are listed with how each is handled in [LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md](./LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md#edge_case_audit), and tested in `tests/integration/ph-android.test.ts`.
+
+## Reliability pass (added 24 Dec 2026)
+
+Tested in `tests/integration/reliability.test.ts`.
+
+| # | Failure mode | How it's handled |
+|---|---|---|
+| 51 | httpSMS and Meta give up after 5 seconds, but an AI answer can take longer | The webhook stores the message and answers at once. The reply is written after the response. |
+| 52 | A customer sends "hi", "magkano", "gel manicure?" as three texts | The app waits 4 seconds after each message and answers the whole burst once. If another message arrives while the AI is thinking, the draft is dropped and the newer turn answers everything. |
+| 53 | The server restarts between receiving a message and answering it | The conversation is marked as owed a reply. The timer finds it after 2 minutes, claims it atomically and answers. After an hour it is left for the owner to see, because a late "How can we help?" confuses people. |
+| 54 | It crashed after sending but before recording that | Recovery checks for a sent reply first, so nobody gets the same answer twice. |
+| 55 | The owner replies by hand during the wait | The AI stays quiet. |
+| 56 | One handoff switches the AI off for that customer for good | It resumes after 24 quiet hours (per client, 0 = never). Abuse stops, loop stops and manual switch-offs stay off. |
+| 57 | Twilio accepts a text that the carrier then refuses | The status callback marks the message failed and un-counts the missed call. A failed owner alert is emailed to the owner and to you, once. |
+| 58 | The client's line forwards to Twilio, which dials the client's line again | The app recognises the forwarding number and texts back instead of dialling. |
+| 59 | The voice greeting promises a text that isn't sent (hidden number, opt-out, cooldown) | The greeting only mentions a text when one was sent. |
+| 60 | A client has no booking link | The "book here" phrase is dropped from templates. A booking with a day or time goes straight to the owner to confirm. |
+| 61 | "Bukas" means both "tomorrow" and "open" | "Bukas po ba kayo?" is an hours question; "bukas 3pm" is a time. |
+| 62 | The free AI quota runs out mid-day | The built-in responder answers from the price list and FAQ, and the setup check shows the provider's error. |
+| 63 | A keep-awake ping uses up a free database's hours | `/api/health` never touches the database. |
+
+**Not covered:** if the free host is asleep when a call comes in, the first event can be lost. The keep-awake ping in [ZERO_COST_LAUNCH.md](./ZERO_COST_LAUNCH.md) is what prevents that.

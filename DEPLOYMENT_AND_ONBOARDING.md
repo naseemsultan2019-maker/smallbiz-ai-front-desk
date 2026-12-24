@@ -92,18 +92,13 @@ SQLite is a file. Serverless hosts like Vercel have no persistent disk, and two 
 
 Use a managed Postgres such as Neon, Supabase, Railway, RDS or Cloud SQL. Pick a region close to your clients: `us-east` for US and CA, `eu-west` for UK, IE and EU, `ap-southeast-2` for AU and NZ. For a mixed client base, US East is a reasonable default.
 
-1. In `prisma/schema.prisma`, change the datasource:
-   ```prisma
-   datasource db {
-     provider = "postgresql"
-     url      = env("DATABASE_URL")
-   }
-   ```
-2. Set `DATABASE_URL="postgresql://…?sslmode=require"`. On Neon or Supabase, use the **pooled** connection string for the app.
-3. Create the tables: `npx prisma db push`. Later schema changes can stay on `db push` for an MVP. Move to `prisma migrate` once you have paying clients.
-4. Optionally seed the demo businesses: `npm run db:seed`. They're flagged `isDemo` and never send real messages.
+1. Set `DATABASE_URL="postgresql://…?sslmode=require"`. That is the only switch: `npm install`, `npm run build` and `npm run db:push` read it and use Postgres. Don't edit `prisma/schema.prisma`, and use these scripts instead of calling `npx prisma` directly.
+   - On a serverless host (Vercel), use Neon's or Supabase's **pooled** address for the app, and the **direct** one when you run `db:push`.
+   - On one long-running server (Render, a VPS), use the **direct** address for everything.
+2. Create the tables: `npm run db:push`. It refuses changes that would delete data. Move to `prisma migrate` once you have paying clients.
+3. Optionally seed the demo businesses: `npm run db:seed`. They're flagged `isDemo` and never send real messages.
 
-The schema uses only portable types (strings, ints, floats, datetimes, booleans). Nothing else changes.
+The whole test suite also runs on Postgres 16: `TEST_DATABASE_URL=… npm run test:postgres`.
 
 > **Data residency:** if you sign UK or EU clients who ask where data is stored, an EU-region database makes the GDPR conversation easier (see [§12](#12-compliance-and-privacy)).
 
@@ -114,19 +109,21 @@ The schema uses only portable types (strings, ints, floats, datetimes, booleans)
 3. Deploy. Set `PUBLIC_BASE_URL` to your final domain (for example `https://app.youragency.com`), not the `*.vercel.app` preview URL, then redeploy.
 4. **Cron:** `vercel.json` schedules follow-ups every 10 minutes and the retention purge daily. Vercel sends `Authorization: Bearer $CRON_SECRET` automatically.
    - On the **Hobby** plan, Vercel cron jobs can only run once a day. Follow-ups would then go out up to 24 hours late. Either use the Pro plan or point a free external scheduler (cron-job.org, GitHub Actions, Uptime monitors) at `https://YOUR-APP/api/cron/followups?secret=YOUR_CRON_SECRET` every 10 minutes. Check Vercel's current limits at <https://vercel.com/docs/cron-jobs/usage-and-pricing>.
-5. **Function duration:** a webhook makes at most one AI call, which times out after 20 seconds by default (`AI_TIMEOUT_MS`), plus a few sends. The default function duration is enough. Keep `AI_TIMEOUT_MS` below your plan's limit.
+5. **Function duration:** a webhook answers at once and the AI reply is written afterwards, inside the same function (`maxDuration` is 60 seconds). That covers the wait for more messages (`REPLY_DEBOUNCE_MS`, 4 seconds), the AI call (`AI_TIMEOUT_MS`, 20 seconds) and the sends. A reply that is still lost is sent by the next follow-ups cron run.
 
 ### 3.3 Option B: a VPS, Render, Railway or Fly (long-running Node)
 
+For Render, `render.yaml` holds the whole setup. The free plan is described step by step in [docs/ZERO_COST_LAUNCH.md](./docs/ZERO_COST_LAUNCH.md).
+
 ```bash
 npm ci
-npx prisma db push
+npm run db:push
 npm run build
 PORT=3000 npm start          # run behind Caddy/Nginx with HTTPS, or the platform's router
 ```
 
 - Keep it running with systemd, pm2 or the platform's process manager.
-- Cron (crontab, every 10 minutes): `npm run cron:followups`. Add `--purge` to one daily run for retention.
+- Timed jobs: set `SCHEDULER_MINUTES=10` and the server runs follow-ups, lost-reply recovery and the daily retention purge itself. If you prefer crontab, leave it at 0 and run `npm run cron:followups` every 10 minutes, with `--purge` once a day.
 - SQLite works on a single VPS with a persistent disk, but Postgres is still recommended. Back up the database daily either way.
 
 ### 3.4 After the first deploy
@@ -134,6 +131,7 @@ PORT=3000 npm start          # run behind Caddy/Nginx with HTTPS, or the platfor
 - [ ] `https://YOUR-APP/login` loads and your password works.
 - [ ] `https://YOUR-APP/admin` redirects to the login page when you're logged out.
 - [ ] `https://YOUR-APP/api/cron/followups` returns **401** without the secret, and JSON with it.
+- [ ] **Admin › Setup check** shows no red lines. It tests the address, database, timer and AI key for real. Each client's page has its own check for the phone or Twilio number, the Facebook Page and the owner alerts, with buttons to send a test alert and a test text.
 - [ ] On `/demo`, simulate a missed call and send a text. You get an AI reply and the alert card shows.
 - [ ] `npm run harness` passes with your production AI key (see [§14](#14-testing-and-the-30-case-ai-harness)).
 
@@ -146,7 +144,7 @@ The full commented list is in `.env.example`.
 | Variable | Required | Notes |
 |---|---|---|
 | `DATABASE_URL` | yes | SQLite file locally, Postgres in production |
-| `PUBLIC_BASE_URL` | yes | Exact public https origin with no trailing slash. Twilio signature validation depends on it. |
+| `PUBLIC_BASE_URL` | yes (Render fills it in) | Exact public https origin with no trailing slash. Twilio signature validation depends on it. |
 | `ADMIN_PASSWORD` | yes | Dashboard login. Login attempts are rate-limited. |
 | `SESSION_SECRET` | yes | 32+ random characters (`openssl rand -hex 32`) |
 | `CRON_SECRET` | yes in prod | Protects `/api/cron/*`. Without it, cron endpoints are only open outside production. |
@@ -154,6 +152,9 @@ The full commented list is in `.env.example`.
 | `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | recommended | Default model `claude-haiku-5-5` |
 | `ANTHROPIC_FALLBACK_MODEL` | optional | Tried once when the main model declines or returns no usable reply. Default `claude-sonnet-5-5`; `none` turns it off. |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | optional | Alternative provider. Also enables voice-note transcription. |
+| `OPENAI_BASE_URL` | optional | Any OpenAI-compatible service, such as Groq's free plan (`https://api.groq.com/openai/v1` with `OPENAI_MODEL=openai/gpt-oss-120b`). |
+| `REPLY_DEBOUNCE_MS` | no | Default 4000. How long to wait for a customer to finish sending several messages before answering once. |
+| `SCHEDULER_MINUTES` | on a single server | Minutes between runs of the built-in timer. 0 (default) turns it off. |
 | `AI_PROVIDER` | no | Forces `anthropic`, `openai` or `fallback`. Auto-detected from the keys if unset. |
 | `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | yes for SMS | Global credentials. A client can also have their own subaccount credentials in the dashboard. |
 | `TWILIO_ALERT_FROM` | no | Sender for owner alert SMS. Defaults to the client's own Twilio number. |
@@ -305,6 +306,7 @@ Unanswered questions (for example "do you sell wedding gowns?") send a **questio
   - The app uses structured outputs, so every reply is schema-validated JSON: `reply_text`, `intent`, `lead_temperature`, `trigger_human_handoff`, `handoff_summary`, `extracted_customer_details` and `unanswered_question`.
   - It runs at low effort to keep replies fast and cheap. Expect a few seconds per reply.
 - **OpenAI:** set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`). It uses a strict JSON schema.
+- **Free: Groq.** The same OpenAI settings with `OPENAI_BASE_URL`. The free plan has a daily limit; past it, the offline responder takes over until the next day. Not yet run with a real key.
 - **No key:** the offline responder answers from catalog, FAQ and hours with the same handoff rules. The demo, tests and harness all work this way. It's also the automatic fallback whenever the provider errors or times out, so a customer always gets an answer.
 
 **Guardrails run after every provider:**
@@ -400,7 +402,8 @@ The simulator is built for Loom or Zoom pitches. It uses the **real** pipelines 
 
 - **Your clock vs theirs:** the dashboard header shows Manila time. Each client card shows that client's local time and whether they're open. Conversation timestamps show both.
 - **Watch for:**
-  - "failed" outbound messages: Twilio errors such as unregistered 10DLC (30034) or an opted-out recipient (21610), and Meta token expiry (190).
+  - "failed" outbound messages: Twilio errors such as unregistered 10DLC (30034) or an opted-out recipient (21610), and Meta token expiry (190). Twilio reports carrier refusals a few seconds after accepting a text; the app gets that report automatically and marks the message failed. If it was an owner alert, the owner and you are emailed instead (needs `RESEND_API_KEY`).
+  - An AI that stays quiet. After a handoff or a manual reply it switches itself back on once the thread has been quiet for the client's "auto-resume" hours (default 24). It stays off after an abuse or loop stop, or if you paused it by hand.
   - "Guardrail replaced reply" warnings in the logs. These are useful signals that a client's catalog or FAQ is missing something customers ask about.
   - Question alerts. Add each answer to the client's FAQ so the AI handles it next time.
 - **Meta tokens:** if DMs start failing with code 190, generate a new long-lived Page token and paste it into the client's Connections.
@@ -412,11 +415,11 @@ The simulator is built for Loom or Zoom pitches. It uses the **real** pipelines 
 ## 14. Testing and the 30-case AI harness
 
 ```bash
-npm test               # 82 tests on an isolated test DB (prisma/test.db), created fresh each run
-npm run harness        # 30 tricky SMS/DM conversations, pass/fail scoring, exits 1 on any failure
+npm test               # 129 tests on an isolated test DB (prisma/test.db), created fresh each run
+npm run harness        # 34 tricky SMS/DM conversations, pass/fail scoring, exits 1 on any failure
 npm run harness -- --only 4,18,25     # selected cases
 npm run harness -- --json             # machine-readable report
-ANTHROPIC_API_KEY=sk-... npm run harness   # same 30 cases against the real model
+ANTHROPIC_API_KEY=sk-... npm run harness   # same 34 cases against the real model
 ```
 
 **What the integration tests cover:**
@@ -428,14 +431,14 @@ ANTHROPIC_API_KEY=sk-... npm run harness   # same 30 cases against the real mode
 
 **The harness:**
 
-- 30 cases across 4 niches: slang ("hm"), sold-out items, haggling, coupon fishing, prompt and role-tag injection, ready-to-buy, products not in the catalog, photos, voice notes, auto-responders, spam, UK pound pricing, dental emergencies, medical-advice requests, hallucinated prices and discounts, rude model output, shouting emergencies, refund demands, abuse, unlisted jobs, hours and allergies.
+- 34 cases across 5 niches: slang ("hm"), sold-out items, haggling, coupon fishing, prompt and role-tag injection, ready-to-buy, products not in the catalog, photos, voice notes, auto-responders, spam, UK pound pricing, dental emergencies, medical-advice requests, hallucinated prices and discounts, rude model output, shouting emergencies, refund demands, abuse, unlisted jobs, hours and allergies.
 - Run it with your production key **before each deploy** and after editing prompts. A real model can phrase things differently, so read any failure before deciding whether the case or the prompt needs to change.
 
 ---
 
 ## 15. What has and hasn't been verified
 
-**Verified in this build** (automated, all green): lint, typecheck, 82 tests, the 30/30 harness on the offline responder, `next build`, and a smoke test of the production server: login, auth redirect, and the `/demo` prospect flow end to end.
+**Verified in this build** (automated, all green): lint, typecheck, 129 tests on SQLite and on Postgres 16, the 34/34 harness on the offline responder, `next build` with the exact commands in `render.yaml`, and an end-to-end run of the production server on Postgres: signed missed-call event, text-back, three quick texts answered once, booking, owner alert, setup check and test alert, with a stand-in for the httpSMS service.
 
 The tests exercise the real route handlers with valid Twilio and Meta signatures. The Twilio, Graph API and Resend HTTP calls are intercepted, so the requests built are checked, not sent.
 
@@ -446,7 +449,8 @@ The tests exercise the real route handlers with valid Twilio and Meta signatures
 - WhatsApp alert delivery (template requirement, [§8](#8-owner-alerts-sms-whatsapp-email)) and Resend email delivery.
 - Live Anthropic and OpenAI calls. The code follows the current SDK structured-output APIs, but no key was used in this build. Run `npm run harness` with your key.
 - Claude image description and OpenAI voice transcription on real Meta CDN URLs.
-- The Postgres switch. The schema is portable, but this build ran on SQLite.
+- A real deploy on Render with Neon, real httpSMS events from a phone, and Groq with a real key. The setup check and the self-test in the [launch guide, B4](./docs/LAUNCH_GUIDE_PH_AND_INTERNATIONAL.md) cover all three.
+- The Facebook Page and Twilio number checks on each client's page (they use the documented read endpoints, tested against stand-ins).
 
 ---
 
@@ -460,7 +464,7 @@ The tests exercise the real route handlers with valid Twilio and Meta signatures
 | SMS `blocked: Recipient opted out` | Working as intended. The customer texted STOP. They can text START. |
 | Meta webhook "verify" fails | `META_VERIFY_TOKEN` doesn't match, or the app isn't deployed at that URL yet |
 | DMs not answered | Page not subscribed to the app (`/{page-id}/subscribed_apps`), missing permissions, token expired (190), or more than 24 hours since the customer's last message |
-| AI stopped replying in one conversation | It's paused (handoff, owner replied, abuse or loop). Use the per-lead AI toggle in Conversations to resume. |
+| AI stopped replying in one conversation | It's paused (handoff, owner replied, abuse or loop). After a handoff or a manual reply it resumes by itself once the thread has been quiet for 24 hours (per client setting). Use the per-lead AI toggle in Conversations to resume now. |
 | Replies say "I've passed it to the team" a lot | Guardrails are deflecting because the catalog or FAQ lacks the answer. Add it in the client's settings. |
-| Follow-ups never send | Cron isn't running (Vercel Hobby runs daily only) or `CRON_SECRET` doesn't match. Call `/api/cron/followups?secret=…` manually to check. |
+| Follow-ups never send | Cron isn't running (Vercel Hobby runs daily only) or `CRON_SECRET` doesn't match, or on a single server `SCHEDULER_MINUTES` is 0. **Admin › Setup check** shows the last run. Call `/api/cron/followups?secret=…` manually to check. |
 | `prisma db push` refuses with an "AI agent" consent message | Prisma blocks destructive resets started by AI tools. Run `npm run db:reset` yourself, only on a development database. |

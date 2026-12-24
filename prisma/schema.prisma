@@ -1,6 +1,6 @@
 // Multi-tenant schema for the Small Business Automation platform.
-// SQLite is the zero-cost default. To use Postgres, change `provider` to
-// "postgresql" and point DATABASE_URL at your database (see DEPLOYMENT_AND_ONBOARDING.md).
+// SQLite is the local default. When DATABASE_URL starts with postgres:// the npm scripts use a Postgres
+// copy of this file automatically (scripts/prisma.mjs), so never edit `provider` by hand.
 
 generator client {
   provider = "prisma-client-js"
@@ -84,6 +84,9 @@ model Tenant {
   // Behaviour
   cooldownMinutes        Int      @default(60)
   followUpHours          Int      @default(4)
+  // After a handoff or an owner's manual reply the AI is paused. When the thread has then been quiet for this many
+  // hours, the customer's next message is answered by the AI again. 0 = stay paused until switched on by hand.
+  autoResumeHours        Int      @default(24)
   missedCallEnabled      Boolean  @default(true)
   smsAiEnabled           Boolean  @default(true)
   messengerEnabled       Boolean  @default(true)
@@ -174,6 +177,13 @@ model Conversation {
   followUpDueAt         DateTime?
   followUpSentAt        DateTime?
   handoffAt             DateTime?
+  // Reply queue: the newest customer message still owed an AI answer. A crash or redeploy mid-reply leaves these set
+  // and the scheduler answers it later (see src/lib/services/reply-queue.ts).
+  awaitingReplyId       String?
+  awaitingReplyAt       DateTime?
+  replyClaimedAt        DateTime?
+  // createdAt of the newest customer message a finished AI turn has covered
+  handledInboundAt      DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
   tenant                Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -185,6 +195,7 @@ model Conversation {
   @@unique([tenantId, contactId, channel])
   @@index([tenantId, updatedAt])
   @@index([followUpDueAt])
+  @@index([awaitingReplyAt])
 }
 
 model Message {
@@ -274,4 +285,11 @@ model CommentEvent {
   tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, createdAt])
+}
+
+/// Small key/value store for the scheduler (when each job last ran), shown on the setup check page.
+model SystemState {
+  key       String   @id
+  value     String   @default("")
+  updatedAt DateTime @updatedAt
 }

@@ -99,6 +99,7 @@ export interface ClientFormValues {
   monthlyFee: number;
   cooldownMinutes: number;
   followUpHours: number;
+  autoResumeHours: number;
   dataRetentionDays: number;
   missedCallEnabled: boolean;
   smsAiEnabled: boolean;
@@ -158,6 +159,7 @@ export const EMPTY_CLIENT: ClientFormValues = {
   monthlyFee: 250,
   cooldownMinutes: 60,
   followUpHours: 4,
+  autoResumeHours: 24,
   dataRetentionDays: 365,
   missedCallEnabled: true,
   smsAiEnabled: true,
@@ -544,12 +546,15 @@ export function ClientForm({ initial, tenantId }: { initial: ClientFormValues; t
           <Field label="Public comment reply variations" hint="One per line, {name} = commenter's first name">
             <Textarea rows={3} value={variationsText} onChange={(e) => set("commentReplyVariations", e.target.value.split("\n").map((l) => l.trim()).filter(Boolean))} />
           </Field>
-          <div className="grid grid-cols-3 gap-3 md:col-span-2">
+          <div className="grid grid-cols-2 gap-3 md:col-span-2 lg:grid-cols-4">
             <Field label="Repeat-caller cooldown (min)">
               <Input type="number" min={0} value={v.cooldownMinutes} onChange={(e) => set("cooldownMinutes", Number(e.target.value))} />
             </Field>
             <Field label="Follow-up after (hours)">
               <Input type="number" min={1} max={168} value={v.followUpHours} onChange={(e) => set("followUpHours", Number(e.target.value))} />
+            </Field>
+            <Field label="AI back on after (hours)" hint="Quiet time after a handoff or your manual reply. 0 = never">
+              <Input type="number" min={0} max={720} value={v.autoResumeHours} onChange={(e) => set("autoResumeHours", Number(e.target.value))} />
             </Field>
             <Field label="Data retention (days, 0 = forever)" hint="GDPR / PH Data Privacy Act: auto-purge old messages">
               <Input type="number" min={0} max={3650} value={v.dataRetentionDays} onChange={(e) => set("dataRetentionDays", Number(e.target.value))} />

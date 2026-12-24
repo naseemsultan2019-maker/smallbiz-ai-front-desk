@@ -49,7 +49,7 @@ const INTENT_PATTERNS: Array<[Intent, RegExp]> = [
   ["shipping", /\b(ship|shipping|deliver|delivery|tracking|arrive|international)\b/i],
   ["pricing", /\b(price|prices|pricing|cost|costs|how\s+much|hm+|rate|rates|fee|fees|quote|charge|magkano|presyo|halaga|\$|₱)\b/i],
   ["availability", /\b(available|availability|in\s+stock|stock|sold\s+out|have\s+any|do\s+you\s+have|size|sizes|color|colour)\b/i],
-  ["hours", /\b(hours|open|close|closing|opening|today|tonight|weekend|sunday|saturday)\b/i],
+  ["hours", /\b(anong\s+oras|sarado|bukas\s+(?:po\s+|pa\s+|ba\s+|na\s+)*(?:kayo|sila)|hours|open|close|closing|opening|today|tonight|weekend|sunday|saturday)\b/i],
   ["location", /\b(saan|nasaan|where|address|located|location|directions|parking|near)\b/i],
   ["greeting", /^\s*(hi|hey|hello|yo|good\s+(morning|afternoon|evening)|hiya)\b[\s!.?]*$/i],
 ];
@@ -63,6 +63,8 @@ export function extractDetails(text: string, known: Partial<CustomerDetails>): C
   const out: CustomerDetails = { ...EMPTY_DETAILS, ...known };
   const name = /\b(?:[Mm]y name is|[Tt]his is|I am|I'm|I’m|[Ii]m|[Nn]ame's|[Ii]t's)\s+([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+)?)/.exec(text);
   if (name?.[1] && !/^(Interested|Looking|Ready|Here|Good|Fine|Not|So|Just|Sorry|Back|Still|Also|In|On|At|The|A|Wondering|Trying|Calling|Texting|Messaging)$/i.test(name[1].split(" ")[0] ?? "")) out.name = name[1];
+  const tagalogName = /\b(?:[Aa]ko\s+(?:po\s+)?(?:si|ay\s+si)|[Ss]i)\s+([A-Z][a-zA-Z'-]+)(?=\s+(?:po\s+)?ito\b|\s*[.,!?]|\s*$)/.exec(text);
+  if (tagalogName?.[1] && !out.name) out.name = tagalogName[1];
   const email = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(text);
   if (email) out.email = email[0];
   const address = /\b\d{1,6}\s+[A-Za-z0-9.'\s]{2,40}\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|ct|court|pl|place|pkwy|hwy)\b\.?(?:[,\s]+[A-Za-z\s]+)?/i.exec(
@@ -73,7 +75,11 @@ export function extractDetails(text: string, known: Partial<CustomerDetails>): C
     /\b(today|tonight|tomorrow|this\s+(?:morning|afternoon|evening|week|weekend)|next\s+week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b(?:[^.?!]{0,20}?\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)?|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.exec(
       text,
     );
-  if (time) out.preferred_time = time[0].trim();
+  // "bukas" is "tomorrow", but "bukas ba kayo" is "are you open".
+  const tagalogTime =
+    /\b(?:bukas(?!\s+(?:po\s+|pa\s+|ba\s+|na\s+)*(?:kayo|sila))|mamaya(?:ng\s+(?:hapon|gabi))?|ngayong?(?:\s+(?:araw|hapon|gabi))?|sa\s+(?:lunes|martes|miy?erkules|huwebes|biyernes|sabado|linggo))\b(?:[^.?!]{0,20}?\b\d{1,2}(?::\d{2})?\s*(?:am|pm|ng\s+(?:umaga|hapon|gabi))\b)?/i.exec(text);
+  if (tagalogTime && (!time || tagalogTime[0].length > time[0].length)) out.preferred_time = tagalogTime[0].trim();
+  else if (time) out.preferred_time = time[0].trim();
   const budget = /\$\s?\d[\d,]*(?:\.\d{2})?(?:\s*-\s*\$?\d[\d,]*)?|\bbudget\s+(?:is\s+)?(?:around\s+)?\$?\d[\d,]*/i.exec(text);
   if (budget) out.budget = budget[0].trim();
   return out;
@@ -177,12 +183,21 @@ export function fallbackReply(input: AiReplyInput): AiReply {
   }
   const textOnly = latestMessage.replace(MEDIA_RE, "").trim();
   if (textOnly !== latestMessage.trim()) return fallbackReply({ ...input, latestMessage: textOnly });
-  const intent = detectIntent(latestMessage);
-  const handoffReason = detectHandoffSignals(latestMessage);
   const details = extractDetails(latestMessage, input.knownDetails);
+  const timeGiven = extractDetails(latestMessage, {}).preferred_time;
+  // "Saturday 3pm" on its own answers our "what day and time?", so it continues the booking.
+  const lastAsked = [...input.history].reverse().find((h) => h.role !== "customer")?.text ?? "";
+  const answersTime = timeGiven !== null && /what day/i.test(lastAsked);
+  const detected = detectIntent(latestMessage);
+  const intent: Intent = answersTime && ["other", "general_question", "hours", "greeting"].includes(detected) ? "booking" : detected;
   const matches = findCatalogMatches(tenant, latestMessage);
   if (matches[0] && !details.service_requested) details.service_requested = matches[0].name;
   const owner = tenant.ownerName || "the team";
+  const needsAddress = /repair|home|plumb|hvac|handyman|clean/i.test(tenant.niche) && !details.address;
+  // No online booking and we know when they want to come: only the owner can say yes, so hand it over now.
+  const bookingReady = intent === "booking" && !tenant.bookingLink && timeGiven !== null && !needsAddress;
+  const signal = detectHandoffSignals(latestMessage);
+  const handoffReason = signal ?? (bookingReady ? "ready_to_buy" : null);
   const firstName = details.name ? details.name.split(" ")[0] : null;
   const hey = firstName ? `Thanks ${firstName}! ` : "";
 
@@ -219,7 +234,11 @@ export function fallbackReply(input: AiReplyInput): AiReply {
     case "booking":
       reply = tenant.bookingLink
         ? `${hey}You can grab a time here: ${tenant.bookingLink}${details.preferred_time ? "" : " — what day/time works best for you?"}`
-        : `${hey}I'd love to get you scheduled. What day and time work best${/repair|home|plumb|hvac|handyman|clean/i.test(tenant.niche) && !details.address ? ", and what's the service address" : ""}?`;
+        : bookingReady
+          ? `${hey}Got it: ${details.service_requested ? `${details.service_requested}, ` : ""}${timeGiven}. ${owner} will confirm your slot shortly.`
+          : timeGiven !== null
+            ? `${hey}Got it: ${timeGiven}. What's the service address?`
+            : `${hey}I'd love to get you scheduled. What day and time work best${needsAddress ? ", and what's the service address" : ""}?`;
       break;
     case "order":
       reply = tenant.orderLink

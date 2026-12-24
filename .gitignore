@@ -10,3 +10,4 @@ next-env.d.ts
 coverage
 prisma/test.db*
 prisma/scratch-*.db*
+prisma/postgres/

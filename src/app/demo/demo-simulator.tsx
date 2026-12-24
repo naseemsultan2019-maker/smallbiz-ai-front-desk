@@ -701,7 +701,7 @@ function CommentSimulator({ tenantId, sessionId }: { tenantId: string; sessionId
     <div className="mt-6 w-full max-w-[420px] rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <h3 className="mb-2 text-sm font-semibold">📸 Comment-to-DM on an Instagram post</h3>
       <form onSubmit={run} className="flex gap-2">
-        <input value={text} onChange={(e) => setText(e.target.value)} className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" placeholder='e.g. "price?"' />
+        <input value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" placeholder='e.g. "price?"' />
         <button disabled={busy || !text.trim()} className="rounded-lg bg-fuchsia-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
           {busy ? "…" : "Comment"}
         </button>

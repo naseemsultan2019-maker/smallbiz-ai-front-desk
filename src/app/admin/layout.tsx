@@ -19,6 +19,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link href="/admin/clients/new" className="rounded-lg px-3 py-1.5 text-slate-600 hover:bg-slate-100">
                 + New client
               </Link>
+              <Link href="/admin/setup" className="rounded-lg px-3 py-1.5 text-slate-600 hover:bg-slate-100">
+                Setup check
+              </Link>
               <Link href="/demo" target="_blank" className="rounded-lg px-3 py-1.5 text-slate-600 hover:bg-slate-100">
                 Demo ↗
               </Link>

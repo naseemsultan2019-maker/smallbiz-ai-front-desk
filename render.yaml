@@ -1,0 +1,39 @@
+# Free hosting on Render. Steps and limits: docs/ZERO_COST_LAUNCH.md
+# The address becomes https://<service name>.onrender.com; PUBLIC_BASE_URL is only needed for your own domain.
+services:
+  - type: web
+    name: ai-front-desk
+    runtime: node
+    plan: free
+    region: singapore
+    # The free plan has no pre-deploy step, so the tables are created or updated here. A change that would
+    # delete data makes the build fail, and the version that is already live keeps running.
+    # The sample businesses for /demo are added once, on the first deploy.
+    buildCommand: npm ci --include=dev && npm run db:push -- --skip-generate && npx tsx prisma/seed.ts --if-empty && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      # Neon connection string, the direct one (without "-pooler" in the host name).
+      - key: DATABASE_URL
+        sync: false
+      # 12+ characters. You log in at /admin with it.
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Free Groq key. Leave it empty to start with the built-in responder.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: OPENAI_MODEL
+        value: openai/gpt-oss-120b
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      # Copy this value into httpSMS > Settings > Webhooks.
+      - key: HTTPSMS_WEBHOOK_SIGNING_KEY
+        generateValue: true
+      - key: SCHEDULER_MINUTES
+        value: "30"
+      - key: OPERATOR_TIMEZONE
+        value: Asia/Manila

@@ -4,7 +4,7 @@ import { env } from "../env";
 import { errorMessage } from "../json";
 import { formatPhone, normalizePhone } from "../phone";
 import { countryOfE164 } from "../regions";
-import { resolveTwilioCredentials, sendTwilioMessage } from "../messaging/twilio";
+import { resolveTwilioCredentials, sendTwilioMessage, twilioStatusCallback } from "../messaging/twilio";
 import { sendEmail } from "../messaging/email";
 import { sendSemaphoreSms, toSemaphoreNumber } from "../messaging/semaphore";
 import { sendHttpSms } from "../messaging/httpsms";
@@ -84,6 +84,65 @@ export function smsAlertRail(
   return "twilio";
 }
 
+/** Sends one alert on every channel independently, so one failure never blocks the others. */
+export async function sendToOwner(
+  tenant: TenantWithData,
+  channels: AlertChannel[],
+  content: OwnerAlertContent,
+  opts: { simulated: boolean; alertId?: string },
+): Promise<{ deliveredVia: AlertChannel[]; errors: string[] }> {
+  const { simulated, alertId } = opts;
+  const deliveredVia: AlertChannel[] = [];
+  const errors: string[] = [];
+  const callback = (channel: AlertChannel) => (alertId ? twilioStatusCallback(`alert=${alertId}&channel=${channel}`) : undefined);
+  for (const channel of channels) {
+    try {
+      if (simulated) {
+        deliveredVia.push(channel);
+        continue;
+      }
+      if (channel === "email") {
+        if (!tenant.ownerEmail) throw new Error("owner email not set");
+        const r = await sendEmail(tenant.ownerEmail, content.title, content.text, content.html);
+        if (!r.ok) throw new Error(r.error);
+      } else if (channel === "sms" && smsAlertRail(tenant) !== "twilio") {
+        const to = normalizePhone(tenant.ownerPhone, tenant.country);
+        if (!to) throw new Error("owner phone not set");
+        const rail = smsAlertRail(tenant);
+        const r =
+          rail === "semaphore"
+            ? await sendSemaphoreSms(to, content.text, tenant.semaphoreSenderName)
+            : await sendHttpSms(tenant.httpsmsApiKey!, tenant.androidPhoneNumber!, to, content.text);
+        if (!r.ok) throw new Error(r.error);
+      } else {
+        const creds = resolveTwilioCredentials(tenant);
+        if (!creds) throw new Error("Twilio credentials not configured");
+        if (channel === "sms") {
+          const to = normalizePhone(tenant.ownerPhone, tenant.country);
+          // Alphanumeric sender IDs (e.g. "GlowClinic") are one-way and only allowed in some countries (UK/EU/AU/NZ, not US/CA).
+          const ownerCountry = to ? countryOfE164(to) : null;
+          const from = tenant.alphaSenderId && ownerCountry?.alphaSenderAllowed ? tenant.alphaSenderId : (env.twilioAlertFrom ?? tenant.twilioNumber);
+          if (!to) throw new Error("owner phone not set");
+          if (!from) throw new Error("no sending number for alerts");
+          const r = await sendTwilioMessage(creds, from, to, content.text, callback("sms"));
+          if (!r.ok) throw new Error(r.error);
+        } else {
+          const to = normalizePhone(tenant.ownerWhatsapp ?? tenant.ownerPhone, tenant.country);
+          const from = env.twilioWhatsappFrom;
+          if (!to) throw new Error("owner WhatsApp number not set");
+          if (!from) throw new Error("TWILIO_WHATSAPP_FROM not configured");
+          const r = await sendTwilioMessage(creds, `whatsapp:${normalizePhone(from) ?? from}`, `whatsapp:${to}`, content.text, callback("whatsapp"));
+          if (!r.ok) throw new Error(r.error);
+        }
+      }
+      deliveredVia.push(channel);
+    } catch (err) {
+      errors.push(`${channel}: ${errorMessage(err)}`);
+    }
+  }
+  return { deliveredVia, errors };
+}
+
 export interface DispatchResult {
   alert: HandoffAlert;
   content: OwnerAlertContent;
@@ -129,57 +188,9 @@ export async function dispatchOwnerAlert(params: {
   const content = composeOwnerAlert(tenant, conversation, contact, params.reasonLabel, bullets, dashboardUrl, pauses);
   const channels = parseAlertChannels(tenant.alertChannels);
   const simulated = isSimulated(tenant, conversation);
-  const deliveredVia: AlertChannel[] = [];
-  const errors: string[] = [];
 
-  for (const channel of channels) {
-    try {
-      if (simulated) {
-        deliveredVia.push(channel);
-        continue;
-      }
-      if (channel === "email") {
-        if (!tenant.ownerEmail) throw new Error("owner email not set");
-        const r = await sendEmail(tenant.ownerEmail, content.title, content.text, content.html);
-        if (!r.ok) throw new Error(r.error);
-      } else if (channel === "sms" && smsAlertRail(tenant) !== "twilio") {
-        const to = normalizePhone(tenant.ownerPhone, tenant.country);
-        if (!to) throw new Error("owner phone not set");
-        const rail = smsAlertRail(tenant);
-        const r =
-          rail === "semaphore"
-            ? await sendSemaphoreSms(to, content.text, tenant.semaphoreSenderName)
-            : await sendHttpSms(tenant.httpsmsApiKey!, tenant.androidPhoneNumber!, to, content.text);
-        if (!r.ok) throw new Error(r.error);
-      } else {
-        const creds = resolveTwilioCredentials(tenant);
-        if (!creds) throw new Error("Twilio credentials not configured");
-        if (channel === "sms") {
-          const to = normalizePhone(tenant.ownerPhone, tenant.country);
-          // Alphanumeric sender IDs (e.g. "GlowClinic") are one-way and only allowed in some countries (UK/EU/AU/NZ, not US/CA).
-          const ownerCountry = to ? countryOfE164(to) : null;
-          const from = tenant.alphaSenderId && ownerCountry?.alphaSenderAllowed ? tenant.alphaSenderId : (env.twilioAlertFrom ?? tenant.twilioNumber);
-          if (!to) throw new Error("owner phone not set");
-          if (!from) throw new Error("no sending number for alerts");
-          const r = await sendTwilioMessage(creds, from, to, content.text);
-          if (!r.ok) throw new Error(r.error);
-        } else {
-          const to = normalizePhone(tenant.ownerWhatsapp ?? tenant.ownerPhone, tenant.country);
-          const from = env.twilioWhatsappFrom;
-          if (!to) throw new Error("owner WhatsApp number not set");
-          if (!from) throw new Error("TWILIO_WHATSAPP_FROM not configured");
-          const r = await sendTwilioMessage(creds, `whatsapp:${normalizePhone(from) ?? from}`, `whatsapp:${to}`, content.text);
-          if (!r.ok) throw new Error(r.error);
-        }
-      }
-      deliveredVia.push(channel);
-    } catch (err) {
-      errors.push(`${channel}: ${errorMessage(err)}`);
-    }
-  }
-  if (errors.length) console.error(`[handoff] alert delivery issues for ${tenant.slug}:`, errors.join("; "));
-
-  const alert = await prisma.handoffAlert.create({
+  // Stored before sending: a crash mid-send still leaves the lead on the dashboard, and Twilio's status callback can find it.
+  const { id: alertId } = await prisma.handoffAlert.create({
     data: {
       tenantId: tenant.id,
       conversationId: conversation.id,
@@ -187,12 +198,20 @@ export async function dispatchOwnerAlert(params: {
       reason: params.reasonLabel,
       summary: JSON.stringify(bullets),
       channels: channels.join(","),
-      deliveredVia: deliveredVia.join(","),
-      errors: errors.join("; "),
       isSandbox: conversation.isSandbox,
       createdAt: now,
     },
+    select: { id: true },
   });
+
+  const result = await sendToOwner(tenant, channels, content, { simulated, alertId });
+  // Twilio can report a failure before the last channel has even been tried; keep what it said.
+  const early = (await prisma.handoffAlert.findUnique({ where: { id: alertId }, select: { errors: true } }))?.errors ?? "";
+  const deliveredVia = result.deliveredVia.filter((channel) => !early.includes(`${channel}: `));
+  const errors = early ? [early, ...result.errors] : result.errors;
+  if (errors.length) console.error(`[handoff] alert delivery issues for ${tenant.slug}:`, errors.join("; "));
+
+  const alert = await prisma.handoffAlert.update({ where: { id: alertId }, data: { deliveredVia: deliveredVia.join(","), errors: errors.join("; ") } });
   await recordSystemNote(
     tenant.id,
     conversation,

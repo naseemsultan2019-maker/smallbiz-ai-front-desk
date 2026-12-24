@@ -103,6 +103,8 @@ function normalize(text: string): string {
 export async function evaluateInbound(params: {
   conversationId: string;
   text: string;
+  /** Newest single message when `text` is a merged burst; used for the identical-message check. */
+  latestText?: string;
   businessName: string;
   link: string | null;
   now?: Date;
@@ -123,7 +125,7 @@ export async function evaluateInbound(params: {
   const inbound = recent.filter((m) => m.direction === "inbound");
 
   // Bot loop: same message repeated N times in a short window.
-  const norm = normalize(text);
+  const norm = normalize(params.latestText ?? text);
   if (norm.length > 0) {
     const repeats = inbound.filter((m) => m.createdAt.getTime() >= now.getTime() - LIMITS.identicalWindowMs && normalize(m.body) === norm).length;
     if (repeats >= LIMITS.identicalRepeat) {

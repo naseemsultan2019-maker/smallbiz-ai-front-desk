@@ -56,6 +56,7 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
     monthlyFee: t.monthlyFee,
     cooldownMinutes: t.cooldownMinutes,
     followUpHours: t.followUpHours,
+    autoResumeHours: t.autoResumeHours,
     dataRetentionDays: t.dataRetentionDays,
     missedCallEnabled: t.missedCallEnabled,
     smsAiEnabled: t.smsAiEnabled,

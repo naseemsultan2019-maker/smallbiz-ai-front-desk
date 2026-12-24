@@ -7,17 +7,12 @@
  * (remove the space in "* /10"; it is only there to keep this comment valid).
  */
 import { prisma } from "../src/lib/db";
-import { runFollowUps } from "../src/lib/services/followup";
-import { purgeExpiredData } from "../src/lib/services/gdpr";
+import { runScheduledJobs } from "../src/lib/services/scheduler";
 
 async function main() {
   const started = new Date();
-  const summary = await runFollowUps(started);
-  console.log(`[${started.toISOString()}] follow-ups`, JSON.stringify(summary));
-  if (process.argv.includes("--purge")) {
-    const purged = await purgeExpiredData(started);
-    console.log(`[${started.toISOString()}] retention purge`, JSON.stringify(purged));
-  }
+  const summary = await runScheduledJobs({ now: started, purge: process.argv.includes("--purge") });
+  console.log(`[${started.toISOString()}] scheduled jobs`, JSON.stringify(summary));
   if (summary.errors > 0) process.exitCode = 1;
 }
 

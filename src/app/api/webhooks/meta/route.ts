@@ -5,6 +5,8 @@ import { handleMetaWebhook, type MetaWebhookPayload } from "@/lib/services/meta"
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Room for the AI reply that runs after the response on serverless hosts. */
+export const maxDuration = 60;
 
 /** Webhook verification handshake (Meta App Dashboard -> Webhooks -> Verify and save). */
 export async function GET(req: Request) {
